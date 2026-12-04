@@ -20,7 +20,7 @@
   #start small { font-size: 14px; color: #ccc; }
   #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
 </style>
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
 <body>
 <div id="hud"></div>
@@ -48,6 +48,7 @@
 <div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const GRAVITY = 9, BOOST = 20, STEER = 12, DRAG = 0.5;
 let SAFE_VY = 4, SAFE_H = 3;        // max fall speed / sideways speed for a safe landing (Hard; start screen can raise them)
@@ -275,6 +276,12 @@ for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]])
 const flame = part(new THREE.ConeGeometry(0.6, 1.6, 12), 0xff6600, 0, -1.3, 0, { emissive: 0xff4400 });
 flame.rotation.x = Math.PI;
 scene.add(taxi);
+// Blender model (front = Blender +Y). The box taxi above stays if it cannot load, e.g. when index.html is opened as a file.
+new GLTFLoader().load('models/taxi.glb', gltf => {
+  for (const m of [...taxi.children]) if (m !== flame) taxi.remove(m);
+  gltf.scene.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  taxi.add(gltf.scene);
+}, undefined, e => console.warn('models/taxi.glb not loaded, using the box taxi', e));
 
 const beam = mesh(new THREE.CylinderGeometry(3, 3, 80, 24, 1, true), 0xffffff, 0, 0, 0,
   { transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
