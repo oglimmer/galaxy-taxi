@@ -1,4 +1,4 @@
-# Space Taxi
+# Galaxy Taxi
 
 A small 3D browser game. You fly a taxi over a city at night. You pick up guests on one landing pad and fly them to another pad for money.
 
