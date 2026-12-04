@@ -13,11 +13,18 @@ It is one HTML file. It uses [three.js](https://threejs.org/), which the page lo
 
 ## Rules
 
-- If you hit a building, a house or the ground, you crash. The game puts you back on pad 1, and you lose your passenger.
+- If you hit a building, a house or the ground, you crash. The game puts you back on pad 1 (the gas station), and you lose your passenger.
 - To land, come down slowly on a pad. The gauge on the right shows your vertical speed. Green means safe. If you move sideways too fast, you also crash. The text at the top left shows both speeds.
 - Guests appear on the pads. A guest's color is the color of the pad they want to go to.
 - Land on a guest's pad, and the guest walks to the taxi. A light beam then shows the drop-off pad.
-- When you land there, you get paid. Longer trips pay more, and slow trips pay less.
+- When you land there, you get paid. The fare is $15, plus a bonus for distance, minus $0.5 for every second of the ride. The lowest fare is $5. The text at the top left shows the fare now.
+- Only one guest waits at a time. The next guest appears after you deliver one, or after you crash with one.
+
+## Fuel
+
+- Boost uses fuel. A full tank is about 60 seconds of boost, which is about 3 to 4 deliveries. The bar left of the speed gauge shows your fuel.
+- Pad 1 has a gas station. Stay landed there to refuel. Fuel costs money: a full tank costs $50. If you run out of money, refueling stops.
+- With an empty tank, you cannot boost. If you land on a pad with an empty tank, the game tows you to the gas station. After a tow or a crash, you always have at least 25% fuel.
 
 ## Run locally
 
@@ -47,3 +54,10 @@ The physics numbers are at the top of the script in `index.html`:
 | `DRAG` | how fast sideways speed fades |
 | `SAFE_VY` | the highest fall speed for a safe landing |
 | `SAFE_H` | the highest sideways speed for a safe landing |
+| `FUEL_MAX` | the size of the tank |
+| `FUEL_BURN` | the fuel used per second of boost |
+| `REFUEL_RATE` | the fuel added per second at the gas station |
+| `FUEL_PRICE` | the money per unit of fuel |
+| `EMERGENCY_FUEL` | the lowest fuel after a crash or a tow |
+
+The fare formula is in `fareFor()`.

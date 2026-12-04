@@ -11,6 +11,9 @@
   #gauge .zone { position: absolute; left: 0; right: 0; }
   #needle { position: absolute; left: -10px; right: -10px; height: 4px; margin-top: -2px; background: #fff; box-shadow: 0 0 4px #000; }
   #gauge .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
+  #fuel { position: fixed; right: 80px; top: 50%; transform: translateY(-50%); width: 18px; height: 260px; border: 2px solid #fff; border-radius: 4px; pointer-events: none; }
+  #fuelFill { position: absolute; left: 0; right: 0; bottom: 0; }
+  #fuel .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
   #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
@@ -26,13 +29,30 @@
   <span class="cap" style="top:-20px">UP</span>
   <span class="cap" id="gaugeVal" style="bottom:-20px"></span>
 </div>
-<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Guest color = where they want to go</div>
+<div id="fuel" title="Fuel">
+  <div id="fuelFill"></div>
+  <span class="cap" style="top:-20px">FUEL</span>
+  <span class="cap" id="fuelVal" style="bottom:-20px"></span>
+</div>
+<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
 
 const GRAVITY = 9, BOOST = 20, STEER = 12, DRAG = 0.5;
 const SAFE_VY = 4, SAFE_H = 3;      // max fall speed / sideways speed for a safe landing
 const HX = 1.4, HY = 0.6, HZ = 1.4; // taxi half size for collisions
+// fuel: a full tank is ~60s of thrust, roughly 3-4 deliveries. Full refill = $50.
+const FUEL_MAX = 100, FUEL_BURN = 1.7, REFUEL_RATE = 15, FUEL_PRICE = 0.5;
+const EMERGENCY_FUEL = 25; // after a crash or tow you always get at least this much, so you are never stuck
+
+// fare: base + distance bonus, minus $0.5 for every second the guest rides
+function fareFor(from, to, seconds) {
+  const dist = Math.hypot(from.x - to.x, from.z - to.z) + Math.abs(from.h - to.h);
+  return Math.max(5, Math.round(15 + dist * 0.8 - seconds * 0.5));
+}
+console.assert(fareFor({ x: 0, z: 0, h: 0 }, { x: 50, z: 0, h: 0 }, 0) === 55, 'fare grows with distance');
+console.assert(fareFor({ x: 0, z: 0, h: 0 }, { x: 50, z: 0, h: 0 }, 20) === 45, 'fare shrinks with time');
+console.assert(fareFor({ x: 0, z: 0, h: 0 }, { x: 1, z: 0, h: 0 }, 999) === 5, 'fare never below $5');
 
 function touchdown(vy, hSpeed) { return (-vy <= SAFE_VY && hSpeed <= SAFE_H) ? 'land' : 'crash'; }
 console.assert(touchdown(-2, 1) === 'land', 'slow landing should land');
@@ -142,6 +162,14 @@ const pads = [
   return box.pad;
 });
 
+// gas station on pad 1: a pump in the far corner (guests stand in the other corner)
+// shortcut: the pump is not solid, the taxi can clip it; add it to solids if that matters
+const GAS = pads[0];
+GAS.name += ' (Gas)';
+mesh(new THREE.BoxGeometry(1, 1.8, 0.7), 0xcc2222, GAS.x - 3.4, GAS.h + 1.1, GAS.z - 3.4);
+mesh(new THREE.BoxGeometry(0.7, 0.4, 0.05), 0x222222, GAS.x - 3.4, GAS.h + 1.5, GAS.z - 3.03, { emissive: 0xffcc00, emissiveIntensity: 0.6 });
+label('GAS', '#ffcc00').position.set(GAS.x - 3.4, GAS.h + 3.6, GAS.z - 3.4);
+
 // obstacles
 addBox(0, -28, 6, 6, 0, 26, 0x39404d, lit);
 addBox(15, 12, 7, 5, 0, 14, 0x39404d, lit);
@@ -244,7 +272,7 @@ beam.castShadow = beam.receiveShadow = false;
 
 // --- state ---
 const pos = taxi.position, vel = new THREE.Vector3();
-let landed = null, passenger = null, money = 0, crashT = 0, spawnT = 1, msgT = 0;
+let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0;
 // --- sound: all made with Web Audio + the browser's speech voice, no sound files ---
 // Browsers allow audio only after the first key press or click, so the engine starts then.
 let ac = null, noiseBuf = null, thrustGain = null;
@@ -301,7 +329,8 @@ const msgEl = document.getElementById('msg'), hudEl = document.getElementById('h
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
 
 function respawn() {
-  landed = pads[0]; vel.set(0, 0, 0);
+  landed = GAS; vel.set(0, 0, 0);
+  fuel = Math.max(fuel, EMERGENCY_FUEL);
   pos.set(landed.x, landed.h + HY + 0.2, landed.z);
   taxi.visible = true;
 }
@@ -340,8 +369,7 @@ function walkTo(g, x, z, stopDist, done, keep = () => true) { walkers.push({ g, 
 
 function onLanded(p) {
   if (passenger && passenger.dest === p) {
-    const dist = Math.hypot(passenger.from.x - p.x, passenger.from.z - p.z) + Math.abs(passenger.from.h - p.h);
-    const fare = Math.max(5, Math.round(15 + dist * 0.8 - passenger.time * 0.5));
+    const fare = fareFor(passenger.from, p, passenger.time);
     money += fare; passenger = null; beam.visible = false;
     sfx.cash();
     say('+$' + fare);
@@ -399,13 +427,23 @@ function update(dt) {
     g.rotation.y = Math.atan2(dx, dz);
   }
 
-  if (thrustGain) thrustGain.gain.setTargetAtTime(keys.Space && crashT <= 0 ? 0.35 : 0, ac.currentTime, 0.05);
+  const up = !!keys.Space && fuel > 0 && crashT <= 0;
+  if (thrustGain) thrustGain.gain.setTargetAtTime(up ? 0.35 : 0, ac.currentTime, 0.05);
   if (crashT > 0) { if ((crashT -= dt) <= 0) respawn(); return; }
 
-  const up = !!keys.Space;
   flame.visible = up;
+  if (up) fuel = Math.max(0, fuel - FUEL_BURN * dt);
   if (landed && up) landed = null;
-  if (landed) return;
+  if (landed) {
+    if (landed === GAS && fuel < FUEL_MAX && money > 0) {
+      const add = Math.min(REFUEL_RATE * dt, FUEL_MAX - fuel, money / FUEL_PRICE);
+      fuel += add; money -= add * FUEL_PRICE;
+    } else if (fuel <= 0) { // stuck on a pad with an empty tank (or broke at the pump)
+      say('Out of fuel! Towed to the gas station.', 2.5);
+      respawn();
+    }
+    return;
+  }
 
   vel.y += ((up ? BOOST : 0) - GRAVITY) * dt;
   const ix = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
@@ -428,6 +466,7 @@ const gaugeY = v => (G_MAX - Math.max(G_MIN, Math.min(G_MAX, v))) / (G_MAX - G_M
 const setZone = (id, from, to) => Object.assign(document.getElementById(id).style, { top: gaugeY(from) + '%', height: gaugeY(to) - gaugeY(from) + '%' });
 setZone('zUp', G_MAX, 0); setZone('zSafe', 0, -SAFE_VY); setZone('zDanger', -SAFE_VY, G_MIN);
 const needle = document.getElementById('needle'), gaugeVal = document.getElementById('gaugeVal');
+const fuelFill = document.getElementById('fuelFill'), fuelVal = document.getElementById('fuelVal');
 
 function hud() {
   const h = Math.hypot(vel.x, vel.z), vy = vel.y;
@@ -435,9 +474,16 @@ function hud() {
   needle.style.top = gaugeY(vy) + '%';
   needle.style.background = -vy > SAFE_VY ? '#ff0' : '#fff';
   gaugeVal.textContent = (vy >= 0 ? '+' : '') + vy.toFixed(1);
+  const f = fuel / FUEL_MAX;
+  fuelFill.style.height = f * 100 + '%';
+  fuelFill.style.background = f > 0.25 ? '#2e9e3e' : f > 0.1 ? '#d9a400' : '#d33';
+  fuelVal.textContent = Math.round(f * 100) + '%';
+  const atGas = landed === GAS && fuel < FUEL_MAX;
   hudEl.innerHTML =
-    `<b>$${money}</b><br>` +
-    (passenger ? `Passenger → <b style="color:${hex(passenger.dest.color)}">${passenger.dest.name}</b> (${passenger.time.toFixed(0)}s)<br>`
+    `<b>$${Math.floor(money)}</b>` +
+    (atGas ? (money > 0 ? ' · <span style="color:#fc0">Refueling…</span>' : ' · <span style="color:#f66">No money for fuel</span>') : '') +
+    (fuel <= 0 ? ' · <span style="color:#f66">OUT OF FUEL</span>' : '') + '<br>' +
+    (passenger ? `Passenger → <b style="color:${hex(passenger.dest.color)}">${passenger.dest.name}</b> · fare now $${fareFor(passenger.from, passenger.dest, passenger.time)} (${passenger.time.toFixed(0)}s)<br>`
                : 'No passenger — land next to a waiting guest<br>') +
     `<span style="color:${ok ? '#6f6' : '#f66'}">Fall ${Math.max(0, -vy).toFixed(1)} · Side ${h.toFixed(1)} ${ok ? '(safe to land)' : '(too fast!)'}</span>` +
     (landed ? `<br>Landed on ${landed.name}` : '');
