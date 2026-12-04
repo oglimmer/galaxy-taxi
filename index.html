@@ -314,7 +314,6 @@ function crash() {
 
 function spawnGuest() {
   const free = pads.filter(p => !p.guest && p !== landed);
-  if (!free.length || pads.filter(p => p.guest).length >= 3) return;
   const from = free[Math.floor(Math.random() * free.length)];
   const others = pads.filter(p => p !== from);
   const dest = others[Math.floor(Math.random() * others.length)];
@@ -384,7 +383,8 @@ function collide(prevBottom) {
 
 function update(dt) {
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
-  if ((spawnT -= dt) <= 0) { spawnGuest(); spawnT = 3; }
+  // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
+  if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
   if (passenger) passenger.time += dt;
   for (const g of people) g.position.y = g.userData.y + Math.abs(Math.sin(performance.now() / 300)) * 0.3;
   for (const w of [...walkers]) {
