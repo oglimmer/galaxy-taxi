@@ -14,6 +14,10 @@
   #fuel { position: fixed; right: 80px; top: 50%; transform: translateY(-50%); width: 18px; height: 260px; border: 2px solid #fff; border-radius: 4px; pointer-events: none; }
   #fuelFill { position: absolute; left: 0; right: 0; bottom: 0; }
   #fuel .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,0.6); color: #fff; font-size: 28px; }
+  #start button { font-size: 22px; padding: 10px 40px; min-width: 260px; cursor: pointer; border-radius: 6px; border: 2px solid #fff; background: #222; color: #fff; }
+  #start button:hover, #start button:focus { background: #ffcc00; color: #000; }
+  #start small { font-size: 14px; color: #ccc; }
   #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
@@ -34,12 +38,19 @@
   <span class="cap" style="top:-20px">FUEL</span>
   <span class="cap" id="fuelVal" style="bottom:-20px"></span>
 </div>
+<div id="start">
+  <b>Galaxy Taxi — choose difficulty</b>
+  <button data-vy="8" data-h="6">Easy</button>
+  <button data-vy="6" data-h="4.5">Medium</button>
+  <button data-vy="4" data-h="3">Hard</button>
+  <small>Difficulty = how hard a landing the taxi can take</small>
+</div>
 <div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
 
 const GRAVITY = 9, BOOST = 20, STEER = 12, DRAG = 0.5;
-const SAFE_VY = 4, SAFE_H = 3;      // max fall speed / sideways speed for a safe landing
+let SAFE_VY = 4, SAFE_H = 3;        // max fall speed / sideways speed for a safe landing (Hard; start screen can raise them)
 const HX = 1.4, HY = 0.6, HZ = 1.4; // taxi half size for collisions
 // fuel: a full tank is ~60s of thrust, roughly 3-4 deliveries. Full refill = $50.
 const FUEL_MAX = 100, FUEL_BURN = 1.7, REFUEL_RATE = 15, FUEL_PRICE = 0.5;
@@ -464,7 +475,8 @@ function update(dt) {
 const G_MAX = 8, G_MIN = -12;
 const gaugeY = v => (G_MAX - Math.max(G_MIN, Math.min(G_MAX, v))) / (G_MAX - G_MIN) * 100;
 const setZone = (id, from, to) => Object.assign(document.getElementById(id).style, { top: gaugeY(from) + '%', height: gaugeY(to) - gaugeY(from) + '%' });
-setZone('zUp', G_MAX, 0); setZone('zSafe', 0, -SAFE_VY); setZone('zDanger', -SAFE_VY, G_MIN);
+const drawZones = () => { setZone('zUp', G_MAX, 0); setZone('zSafe', 0, -SAFE_VY); setZone('zDanger', -SAFE_VY, G_MIN); };
+drawZones();
 const needle = document.getElementById('needle'), gaugeVal = document.getElementById('gaugeVal');
 const fuelFill = document.getElementById('fuelFill'), fuelVal = document.getElementById('fuelVal');
 
@@ -490,9 +502,17 @@ function hud() {
 }
 
 respawn();
-let last = performance.now();
+let last = performance.now(), started = false;
+const startEl = document.getElementById('start');
+startEl.addEventListener('click', e => {
+  if (!e.target.dataset.vy) return;
+  SAFE_VY = +e.target.dataset.vy; SAFE_H = +e.target.dataset.h;
+  drawZones(); startEl.remove(); started = true;
+});
+startEl.querySelector('button').focus();
 renderer.setAnimationLoop(t => {
-  update(Math.min(0.05, (t - last) / 1000)); last = t;
+  if (started) update(Math.min(0.05, (t - last) / 1000));
+  last = t;
   camTarget.lerp(pos, 0.1); // smooth follow; the orbit itself reacts at once
   camera.position.set(
     camTarget.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
