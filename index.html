@@ -116,6 +116,14 @@ const mesh = (geo, color, x, y, z, extra = {}) => {
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, ...extra }));
   m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; scene.add(m); return m;
 };
+// models made in Blender (models/*.glb). If one cannot load (e.g. index.html opened as a file), the simple shapes stay.
+const models = {};
+function loadModel(name, onLoad) {
+  new GLTFLoader().load(`models/${name}.glb`, gltf => {
+    gltf.scene.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    models[name] = gltf.scene; onLoad?.(gltf.scene);
+  }, undefined, e => console.warn(`models/${name}.glb not loaded, using simple shapes`, e));
+}
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 
 function label(text, color) {
@@ -178,8 +186,13 @@ const pads = [
 // shortcut: the pump is not solid, the taxi can clip it; add it to solids if that matters
 const GAS = pads[0];
 GAS.name += ' (Gas)';
-mesh(new THREE.BoxGeometry(1, 1.8, 0.7), 0xcc2222, GAS.x - 3.4, GAS.h + 1.1, GAS.z - 3.4);
-mesh(new THREE.BoxGeometry(0.7, 0.4, 0.05), 0x222222, GAS.x - 3.4, GAS.h + 1.5, GAS.z - 3.03, { emissive: 0xffcc00, emissiveIntensity: 0.6 });
+const pump = [
+  mesh(new THREE.BoxGeometry(1, 1.8, 0.7), 0xcc2222, GAS.x - 3.4, GAS.h + 1.1, GAS.z - 3.4),
+  mesh(new THREE.BoxGeometry(0.7, 0.4, 0.05), 0x222222, GAS.x - 3.4, GAS.h + 1.5, GAS.z - 3.03, { emissive: 0xffcc00, emissiveIntensity: 0.6 }),
+];
+loadModel('pump', m => { // model origin = bottom middle, screen faces +z
+  scene.remove(...pump); m.position.set(GAS.x - 3.4, GAS.h + 0.2, GAS.z - 3.4); scene.add(m);
+});
 label('GAS', '#ffcc00').position.set(GAS.x - 3.4, GAS.h + 3.6, GAS.z - 3.4);
 
 // obstacles
@@ -225,6 +238,16 @@ trees.forEach(([x, z, s], i) => {
   crowns.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, 2.2 * s, z), noRot, scale));
 });
 for (const m of [trunks, crowns]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+loadModel('tree', m => { // one InstancedMesh per mesh in the model (trunk, crown); model origin = on the ground
+  scene.remove(trunks, crowns);
+  m.updateMatrixWorld(true);
+  m.traverse(o => {
+    if (!o.isMesh) return;
+    const im = new THREE.InstancedMesh(o.geometry, o.material, trees.length);
+    trees.forEach(([x, z, s], i) => im.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, 0, z), noRot, new THREE.Vector3(s, s, s)).multiply(o.matrixWorld)));
+    im.castShadow = im.receiveShadow = true; scene.add(im);
+  });
+});
 
 function drawGround() {
   const c = document.createElement('canvas'); c.width = c.height = 2048;
@@ -276,12 +299,10 @@ for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]])
 const flame = part(new THREE.ConeGeometry(0.6, 1.6, 12), 0xff6600, 0, -1.3, 0, { emissive: 0xff4400 });
 flame.rotation.x = Math.PI;
 scene.add(taxi);
-// Blender model (front = Blender +Y). The box taxi above stays if it cannot load, e.g. when index.html is opened as a file.
-new GLTFLoader().load('models/taxi.glb', gltf => {
-  for (const m of [...taxi.children]) if (m !== flame) taxi.remove(m);
-  gltf.scene.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-  taxi.add(gltf.scene);
-}, undefined, e => console.warn('models/taxi.glb not loaded, using the box taxi', e));
+loadModel('taxi', m => { // front = Blender +Y = three -z, like the box taxi
+  for (const c of [...taxi.children]) if (c !== flame) taxi.remove(c);
+  taxi.add(m);
+});
 
 const beam = mesh(new THREE.CylinderGeometry(3, 3, 80, 24, 1, true), 0xffffff, 0, 0, 0,
   { transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
@@ -370,11 +391,18 @@ function spawnGuest() {
 
 const people = new Set(), walkers = [];
 const WALK = 2.5; // guest walking speed
+loadModel('guest'); // guests made before it loads keep the simple shape
 function makeGuest(color, x, padTop, z) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.2), new THREE.MeshStandardMaterial({ color })));
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshStandardMaterial({ color: 0xffddbb }));
-  head.position.y = 0.9; g.add(head);
+  if (models.guest) { // model faces +z like the walk code expects; its 'GuestBody' material (shirt) gets the guest's color
+    const m = models.guest.clone();
+    m.traverse(o => { if (o.material?.name === 'GuestBody') { o.material = o.material.clone(); o.material.color.set(color); } });
+    g.add(m);
+  } else {
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.2), new THREE.MeshStandardMaterial({ color })));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshStandardMaterial({ color: 0xffddbb }));
+    head.position.y = 0.9; g.add(head);
+  }
   g.position.set(x, padTop + 0.8, z); // pad slab is 0.2 thick, body half-height 0.6
   g.userData.y = padTop + 0.8;
   g.traverse(o => { o.castShadow = true; });

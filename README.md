@@ -28,9 +28,9 @@ It is one HTML file. It uses [three.js](https://threejs.org/), which the page lo
 
 ## Run locally
 
-Open `index.html` in a browser. You need an internet connection to load three.js. Opened as a file, the game shows a simple box taxi, because the browser does not load `models/taxi.glb` from a file.
+Open `index.html` in a browser. You need an internet connection to load three.js. Opened as a file, the game shows simple shapes, because the browser does not load the 3D models in `models/` from a file.
 
-To see the 3D taxi model, serve the folder:
+To see the 3D models (taxi, guests, gas pump, trees), serve the folder:
 
 ```sh
 python3 -m http.server 8000
