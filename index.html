@@ -245,6 +245,55 @@ beam.castShadow = beam.receiveShadow = false;
 // --- state ---
 const pos = taxi.position, vel = new THREE.Vector3();
 let landed = null, passenger = null, money = 0, crashT = 0, spawnT = 1, msgT = 0;
+// --- sound: all made with Web Audio + the browser's speech voice, no sound files ---
+// Browsers allow audio only after the first key press or click, so the engine starts then.
+let ac = null, noiseBuf = null, thrustGain = null;
+function startAudio() {
+  if (ac) return ac.resume();
+  ac = new AudioContext();
+  noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // thruster: looping noise through a low-pass filter; update() turns its volume up and down
+  const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+  thrustGain = ac.createGain(); thrustGain.gain.value = 0;
+  src.connect(lp).connect(thrustGain).connect(ac.destination); src.start();
+}
+addEventListener('keydown', startAudio);
+addEventListener('pointerdown', startAudio);
+
+function tone(type, f0, f1, dur, vol, delay = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+function noiseBurst(dur, vol, freq) {
+  if (!ac) return;
+  const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = 'lowpass';
+  f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(100, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
+}
+const sfx = {
+  land: () => { tone('sine', 140, 50, 0.25, 0.6); noiseBurst(0.12, 0.3, 1500); },
+  crash: () => { noiseBurst(1.2, 0.9, 3000); tone('sawtooth', 120, 30, 0.8, 0.4); },
+  cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
+  hail: () => {
+    if (!('speechSynthesis' in window)) return;
+    const u = new SpeechSynthesisUtterance('Hey, taxi!');
+    // macOS has real robot voices; elsewhere a very low pitch sounds robotic enough
+    const voices = speechSynthesis.getVoices();
+    const robot = voices.find(v => /zarvox/i.test(v.name)) || voices.find(v => /trinoids|robot/i.test(v.name));
+    if (robot) u.voice = robot; else { u.pitch = 0.1; u.rate = 0.85; }
+    speechSynthesis.speak(u);
+  },
+};
+
 const keys = {};
 addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -258,6 +307,7 @@ function respawn() {
 }
 function crash() {
   crashT = 2; taxi.visible = false; vel.set(0, 0, 0);
+  sfx.crash();
   say(passenger ? 'CRASH! Passenger lost.' : 'CRASH!', 2);
   passenger = null; beam.visible = false;
 }
@@ -269,6 +319,7 @@ function spawnGuest() {
   const others = pads.filter(p => p !== from);
   const dest = others[Math.floor(Math.random() * others.length)];
   from.guest = { mesh: makeGuest(dest.color, from.x + 3, from.h, from.z + 3), dest };
+  sfx.hail();
 }
 
 const people = new Set(), walkers = [];
@@ -293,6 +344,7 @@ function onLanded(p) {
     const dist = Math.hypot(passenger.from.x - p.x, passenger.from.z - p.z) + Math.abs(passenger.from.h - p.h);
     const fare = Math.max(5, Math.round(15 + dist * 0.8 - passenger.time * 0.5));
     money += fare; passenger = null; beam.visible = false;
+    sfx.cash();
     say('+$' + fare);
     // guest steps out of the taxi's side door and walks a few steps away (stays on the pad)
     const a = taxi.rotation.y, clamp = (v, c) => Math.max(c - 4, Math.min(c + 4, v));
@@ -320,6 +372,7 @@ function collide(prevBottom) {
     if (!hit) continue;
     if (b.pad && prevBottom >= b.top - 0.01 && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
       landed = b.pad; vel.set(0, 0, 0); pos.y = b.top + HY;
+      sfx.land();
       return onLanded(landed);
     }
     return crash();
@@ -346,6 +399,7 @@ function update(dt) {
     g.rotation.y = Math.atan2(dx, dz);
   }
 
+  if (thrustGain) thrustGain.gain.setTargetAtTime(keys.Space && crashT <= 0 ? 0.35 : 0, ac.currentTime, 0.05);
   if (crashT > 0) { if ((crashT -= dt) <= 0) respawn(); return; }
 
   const up = !!keys.Space;
