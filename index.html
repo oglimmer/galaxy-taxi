@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Space Taxi</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #000; font-family: system-ui, sans-serif; user-select: none; }
+  #hud { position: fixed; top: 10px; left: 10px; color: #fff; font-size: 16px; line-height: 1.5; text-shadow: 0 0 4px #000; pointer-events: none; }
+  #msg { position: fixed; top: 38%; width: 100%; text-align: center; color: #fff; font-size: 44px; font-weight: bold; text-shadow: 0 0 10px #000; pointer-events: none; }
+  #gauge { position: fixed; right: 30px; top: 50%; transform: translateY(-50%); width: 26px; height: 260px; border: 2px solid #fff; border-radius: 4px; overflow: visible; pointer-events: none; }
+  #gauge .zone { position: absolute; left: 0; right: 0; }
+  #needle { position: absolute; left: -10px; right: -10px; height: 4px; margin-top: -2px; background: #fff; box-shadow: 0 0 4px #000; }
+  #gauge .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
+  #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+</head>
+<body>
+<div id="hud"></div>
+<div id="msg"></div>
+<div id="gauge" title="Vertical speed">
+  <div class="zone" id="zUp" style="background:#3a4a6a"></div>
+  <div class="zone" id="zSafe" style="background:#2e9e3e"></div>
+  <div class="zone" id="zDanger" style="background:#b33"></div>
+  <div id="needle"></div>
+  <span class="cap" style="top:-20px">UP</span>
+  <span class="cap" id="gaugeVal" style="bottom:-20px"></span>
+</div>
+<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Guest color = where they want to go</div>
+<script type="module">
+import * as THREE from 'three';
+
+const GRAVITY = 9, BOOST = 20, STEER = 12, DRAG = 0.5;
+const SAFE_VY = 4, SAFE_H = 3;      // max fall speed / sideways speed for a safe landing
+const HX = 1.4, HY = 0.6, HZ = 1.4; // taxi half size for collisions
+
+function touchdown(vy, hSpeed) { return (-vy <= SAFE_VY && hSpeed <= SAFE_H) ? 'land' : 'crash'; }
+console.assert(touchdown(-2, 1) === 'land', 'slow landing should land');
+console.assert(touchdown(-6, 1) === 'crash', 'fast drop should crash');
+console.assert(touchdown(-2, 5) === 'crash', 'sideways skid should crash');
+
+// --- scene ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1026);
+scene.fog = new THREE.Fog(0x0b1026, 70, 180);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// orbit camera around the taxi: drag to turn, wheel to zoom. Steering follows the camera direction.
+const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+let camYaw = 0, camPitch = Math.atan2(18, 28), camDist = Math.hypot(18, 28), dragging = false;
+const camTarget = new THREE.Vector3();
+const cv = renderer.domElement;
+cv.style.cursor = 'grab';
+cv.addEventListener('pointerdown', e => { dragging = true; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
+cv.addEventListener('pointerup', () => { dragging = false; cv.style.cursor = 'grab'; });
+cv.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  camYaw -= e.movementX * 0.005;
+  camPitch = clampN(camPitch + e.movementY * 0.005, 0.1, 1.45); // stay above the ground, not past straight down
+});
+cv.addEventListener('wheel', e => { e.preventDefault(); camDist = clampN(camDist * (e.deltaY > 0 ? 1.1 : 0.9), 10, 90); }, { passive: false });
+
+scene.add(new THREE.HemisphereLight(0xbbccff, 0x223344, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+// sun almost straight above: the taxi's shadow falls right below it, so you can see your height
+sun.position.set(2, 100, 1);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, near: 1, far: 150 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.05;
+scene.add(sun);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const mesh = (geo, color, x, y, z, extra = {}) => {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, ...extra }));
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; scene.add(m); return m;
+};
+const hex = c => '#' + c.toString(16).padStart(6, '0');
+
+function label(text, color) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 64, 32);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+  s.scale.set(6, 3, 1); scene.add(s); return s;
+}
+
+// seeded random, so the city looks the same every game
+let seed = 7;
+const rnd = () => {
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const pick = a => a[Math.floor(rnd() * a.length)];
+
+// lit windows: one small texture used as glow map on all buildings
+const windows = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64);
+  for (let y = 4; y < 64; y += 8) for (let x = 4; x < 64; x += 8)
+    if (rnd() < 0.35) { g.fillStyle = pick(['#ffd27a', '#fff3c4', '#9ad0ff']); g.fillRect(x, y, 4, 4); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter;
+  return t;
+})();
+const lit = { emissive: 0xffffff, emissiveMap: windows };
+
+const solids = []; // every box the taxi can hit
+function addBox(x, z, w, d, bottom, top, color, extra) {
+  const m = mesh(new THREE.BoxGeometry(w, top - bottom, d), color, x, (top + bottom) / 2, z, extra);
+  if (extra === lit) { // windows only on the walls: box faces are +x,-x,+y(roof),-y,+z,-z
+    const roof = new THREE.MeshStandardMaterial({ color });
+    m.material = [m.material, m.material, roof, roof, m.material, m.material];
+  }
+  const b = { x, z, w, d, bottom, top }; solids.push(b); return b;
+}
+
+// 5 platforms: tower + colored pad on top
+const pads = [
+  { x: 0, z: 0, h: 6, color: 0xff5555 },
+  { x: -35, z: -25, h: 14, color: 0x55ff55 },
+  { x: 30, z: -35, h: 10, color: 0x5599ff },
+  { x: -30, z: 30, h: 4, color: 0xffaa33 },
+  { x: 35, z: 25, h: 18, color: 0xcc55ff },
+].map((p, i) => {
+  const box = addBox(p.x, p.z, 9, 9, 0, p.h, 0x555a66);
+  box.pad = { ...p, name: 'Pad ' + (i + 1), guest: null };
+  mesh(new THREE.BoxGeometry(9.2, 0.2, 9.2), p.color, p.x, p.h + 0.1, p.z);
+  label(String(i + 1), hex(p.color)).position.set(p.x, p.h + 7, p.z);
+  return box.pad;
+});
+
+// obstacles
+addBox(0, -28, 6, 6, 0, 26, 0x39404d, lit);
+addBox(15, 12, 7, 5, 0, 14, 0x39404d, lit);
+addBox(-15, -5, 5, 8, 0, 22, 0x39404d, lit);
+addBox(-5, 35, 10, 4, 0, 11, 0x39404d, lit);
+addBox(33, -5, 16, 2, 15, 17, 0x884444); // floating bar
+addBox(-45, 0, 4, 4, 0, 30, 0x39404d, lit);
+
+// --- ground: a night city seen from above. 10x10 blocks of 20 units, roads between them ---
+const BLOCK = 20, LOT = 16, S = 2048 / 200; // S = canvas pixels per world unit
+const blocks = [];
+for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
+  const r = rnd();
+  blocks.push({ x: -90 + i * BLOCK, z: -90 + j * BLOCK, type: r < 0.25 ? 'park' : r < 0.45 ? 'plaza' : 'lot', pond: rnd() < 0.4 });
+}
+// free of solids (plus margin m)? keeps new houses and trees out of towers and pads
+const clear = (x, z, w, d, m) => !solids.some(b => Math.abs(x - b.x) < (w + b.w) / 2 + m && Math.abs(z - b.z) < (d + b.d) / 2 + m);
+
+// low houses on lots: they are solid, so they crash the taxi like any building
+for (const b of blocks) if (b.type === 'lot') for (let k = 0; k < 3; k++) {
+  const w = 4 + rnd() * 4, d = 4 + rnd() * 4, h = 2 + rnd() * 6;
+  const x = b.x + (rnd() - 0.5) * (LOT - w), z = b.z + (rnd() - 0.5) * (LOT - d);
+  if (clear(x, z, w, d, 2)) addBox(x, z, w, d, 0, h, pick([0x2d3340, 0x3b3442, 0x2f3d3a, 0x403a30]), lit);
+}
+
+// trees in parks (not on the paths, not in the pond)
+// shortcut: trees have no collision; the taxi is that low only just before it hits the deadly ground anyway
+const trees = [];
+for (const b of blocks) if (b.type === 'park') for (let k = 0; k < 7; k++) {
+  const x = b.x + (rnd() - 0.5) * 13, z = b.z + (rnd() - 0.5) * 13, s = 0.8 + rnd() * 0.6;
+  const onPath = Math.abs(x - b.x) < 1.2 || Math.abs(z - b.z) < 1.2;
+  const inPond = b.pond && x < b.x && z < b.z;
+  if (!onPath && !inPond && clear(x, z, 1, 1, 1)) trees.push([x, z, s]);
+}
+const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.25, 1), new THREE.MeshStandardMaterial({ color: 0x5a3b22 }), trees.length);
+const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2.4, 8), new THREE.MeshStandardMaterial({ color: 0x2f7a3a }), trees.length);
+const mtx = new THREE.Matrix4(), noRot = new THREE.Quaternion();
+trees.forEach(([x, z, s], i) => {
+  const scale = new THREE.Vector3(s, s, s);
+  trunks.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, 0.5 * s, z), noRot, scale));
+  crowns.setMatrixAt(i, mtx.compose(new THREE.Vector3(x, 2.2 * s, z), noRot, scale));
+});
+for (const m of [trunks, crowns]) { m.castShadow = m.receiveShadow = true; scene.add(m); }
+
+function drawGround() {
+  const c = document.createElement('canvas'); c.width = c.height = 2048;
+  const g = c.getContext('2d'), P = v => (v + 100) * S;
+  g.fillStyle = '#1b1d24'; g.fillRect(0, 0, 2048, 2048); // asphalt
+  g.strokeStyle = '#c9a43a'; g.lineWidth = 3; g.setLineDash([20, 20]); // road center lines
+  for (let k = -80; k <= 80; k += BLOCK) {
+    g.beginPath(); g.moveTo(P(k), 0); g.lineTo(P(k), 2048); g.moveTo(0, P(k)); g.lineTo(2048, P(k)); g.stroke();
+  }
+  g.setLineDash([]);
+  for (const b of blocks) {
+    const x0 = P(b.x - LOT / 2), z0 = P(b.z - LOT / 2), L = LOT * S, i0 = x0 + 8, j0 = z0 + 8, I = L - 16;
+    g.fillStyle = '#4a4c55'; g.fillRect(x0, z0, L, L); // sidewalk
+    if (b.type === 'park') {
+      g.fillStyle = '#23472a'; g.fillRect(i0, j0, I, I);
+      g.fillStyle = '#6b6450'; g.fillRect(i0 + I / 2 - 5, j0, 10, I); g.fillRect(i0, j0 + I / 2 - 5, I, 10);
+      if (b.pond) { g.fillStyle = '#1f4f7a'; g.beginPath(); g.ellipse(i0 + I * 0.27, j0 + I * 0.27, I * 0.17, I * 0.12, 0, 0, 7); g.fill(); }
+    } else if (b.type === 'plaza') {
+      g.fillStyle = '#5c5f68'; g.fillRect(i0, j0, I, I);
+      g.strokeStyle = '#4e5159'; g.lineWidth = 1;
+      for (let t = 0; t <= I; t += 16) {
+        g.beginPath(); g.moveTo(i0 + t, j0); g.lineTo(i0 + t, j0 + I); g.moveTo(i0, j0 + t); g.lineTo(i0 + I, j0 + t); g.stroke();
+      }
+      g.fillStyle = '#7fb6d6'; g.beginPath(); g.arc(i0 + I / 2, j0 + I / 2, 12, 0, 7); g.fill(); // fountain
+    } else {
+      g.fillStyle = '#26282f'; g.fillRect(i0, j0, I, I);
+      g.strokeStyle = '#8a8c93'; g.lineWidth = 2; // parking spots
+      for (let t = 10; t < I; t += 18) { g.beginPath(); g.moveTo(i0 + t, j0 + I - 30); g.lineTo(i0 + t, j0 + I); g.stroke(); }
+    }
+  }
+  for (let a = -80; a <= 80; a += BLOCK) for (let b = -80; b <= 80; b += BLOCK) { // street light glow at crossings
+    const gr = g.createRadialGradient(P(a), P(b), 0, P(a), P(b), 40);
+    gr.addColorStop(0, 'rgba(255,210,120,0.55)'); gr.addColorStop(1, 'rgba(255,210,120,0)');
+    g.fillStyle = gr; g.fillRect(P(a) - 40, P(b) - 40, 80, 80);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+mesh(new THREE.BoxGeometry(200, 1, 200), 0xffffff, 0, -0.5, 0, { map: drawGround() }); // ground (y=0 is deadly)
+
+// --- taxi ---
+const taxi = new THREE.Group();
+const part = (geo, color, x, y, z, extra) => { const m = mesh(geo, color, x, y, z, extra); taxi.add(m); return m; };
+part(new THREE.BoxGeometry(2, 0.7, 3), 0xffcc00, 0, 0, 0);
+part(new THREE.BoxGeometry(1.6, 0.5, 1.4), 0x88ccff, 0, 0.6, -0.2, { metalness: 0.5 });
+for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]])
+  part(new THREE.CylinderGeometry(0.35, 0.35, 0.4), 0x333333, x, -0.35, z);
+const flame = part(new THREE.ConeGeometry(0.6, 1.6, 12), 0xff6600, 0, -1.3, 0, { emissive: 0xff4400 });
+flame.rotation.x = Math.PI;
+scene.add(taxi);
+
+const beam = mesh(new THREE.CylinderGeometry(3, 3, 80, 24, 1, true), 0xffffff, 0, 0, 0,
+  { transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
+beam.visible = false;
+beam.castShadow = beam.receiveShadow = false;
+
+// --- state ---
+const pos = taxi.position, vel = new THREE.Vector3();
+let landed = null, passenger = null, money = 0, crashT = 0, spawnT = 1, msgT = 0;
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
+const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
+
+function respawn() {
+  landed = pads[0]; vel.set(0, 0, 0);
+  pos.set(landed.x, landed.h + HY + 0.2, landed.z);
+  taxi.visible = true;
+}
+function crash() {
+  crashT = 2; taxi.visible = false; vel.set(0, 0, 0);
+  say(passenger ? 'CRASH! Passenger lost.' : 'CRASH!', 2);
+  passenger = null; beam.visible = false;
+}
+
+function spawnGuest() {
+  const free = pads.filter(p => !p.guest && p !== landed);
+  if (!free.length || pads.filter(p => p.guest).length >= 3) return;
+  const from = free[Math.floor(Math.random() * free.length)];
+  const others = pads.filter(p => p !== from);
+  const dest = others[Math.floor(Math.random() * others.length)];
+  from.guest = { mesh: makeGuest(dest.color, from.x + 3, from.h, from.z + 3), dest };
+}
+
+const people = new Set(), walkers = [];
+const WALK = 2.5; // guest walking speed
+function makeGuest(color, x, padTop, z) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.2), new THREE.MeshStandardMaterial({ color })));
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshStandardMaterial({ color: 0xffddbb }));
+  head.position.y = 0.9; g.add(head);
+  g.position.set(x, padTop + 0.8, z); // pad slab is 0.2 thick, body half-height 0.6
+  g.userData.y = padTop + 0.8;
+  g.traverse(o => { o.castShadow = true; });
+  scene.add(g); people.add(g);
+  return g;
+}
+function removeGuest(g) { scene.remove(g); people.delete(g); }
+// walk g to (x,z), stop `stopDist` before it; `keep()` false cancels the walk where the guest stands
+function walkTo(g, x, z, stopDist, done, keep = () => true) { walkers.push({ g, x, z, stopDist, done, keep }); }
+
+function onLanded(p) {
+  if (passenger && passenger.dest === p) {
+    const dist = Math.hypot(passenger.from.x - p.x, passenger.from.z - p.z) + Math.abs(passenger.from.h - p.h);
+    const fare = Math.max(5, Math.round(15 + dist * 0.8 - passenger.time * 0.5));
+    money += fare; passenger = null; beam.visible = false;
+    say('+$' + fare);
+    // guest steps out of the taxi's side door and walks a few steps away (stays on the pad)
+    const a = taxi.rotation.y, clamp = (v, c) => Math.max(c - 4, Math.min(c + 4, v));
+    const g = makeGuest(p.color, pos.x + Math.cos(a) * 1.2, p.h, pos.z - Math.sin(a) * 1.2);
+    walkTo(g, clamp(pos.x + Math.cos(a) * 3.5, p.x), clamp(pos.z - Math.sin(a) * 3.5, p.z), 0,
+      () => setTimeout(() => removeGuest(g), 1200));
+  }
+  if (!passenger && p.guest) {
+    const guest = p.guest;
+    walkTo(guest.mesh, pos.x, pos.z, 1.3, () => {
+      passenger = { dest: guest.dest, from: p, time: 0 };
+      removeGuest(guest.mesh); p.guest = null;
+      beam.position.set(passenger.dest.x, passenger.dest.h + 40, passenger.dest.z);
+      beam.material.color.setHex(passenger.dest.color); beam.visible = true;
+      say('To ' + passenger.dest.name + '!');
+    }, () => landed === p && !passenger); // taxi left: guest waits where they are
+  }
+}
+
+function collide(prevBottom) {
+  if (pos.y - HY < 0) return crash();
+  for (const b of solids) {
+    const hit = Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 &&
+                pos.y - HY < b.top && pos.y + HY > b.bottom;
+    if (!hit) continue;
+    if (b.pad && prevBottom >= b.top - 0.01 && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
+      landed = b.pad; vel.set(0, 0, 0); pos.y = b.top + HY;
+      return onLanded(landed);
+    }
+    return crash();
+  }
+  // world edges: soft walls
+  for (const k of ['x', 'z']) if (Math.abs(pos[k]) > 90) { pos[k] = Math.sign(pos[k]) * 90; vel[k] = 0; }
+  if (pos.y > 60) { pos.y = 60; vel.y = Math.min(vel.y, 0); }
+}
+
+function update(dt) {
+  if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
+  if ((spawnT -= dt) <= 0) { spawnGuest(); spawnT = 3; }
+  if (passenger) passenger.time += dt;
+  for (const g of people) g.position.y = g.userData.y + Math.abs(Math.sin(performance.now() / 300)) * 0.3;
+  for (const w of [...walkers]) {
+    const g = w.g, dx = w.x - g.position.x, dz = w.z - g.position.z, d = Math.hypot(dx, dz);
+    if (!w.keep() || d <= w.stopDist + 0.05) {
+      walkers.splice(walkers.indexOf(w), 1);
+      if (w.keep()) w.done();
+      continue;
+    }
+    const step = Math.min(WALK * dt, d - w.stopDist);
+    g.position.x += dx / d * step; g.position.z += dz / d * step;
+    g.rotation.y = Math.atan2(dx, dz);
+  }
+
+  if (crashT > 0) { if ((crashT -= dt) <= 0) respawn(); return; }
+
+  const up = !!keys.Space;
+  flame.visible = up;
+  if (landed && up) landed = null;
+  if (landed) return;
+
+  vel.y += ((up ? BOOST : 0) - GRAVITY) * dt;
+  const ix = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+  const iz = (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
+  // keys are relative to the camera: "up" always flies away from the viewer
+  const c = Math.cos(camYaw), s = Math.sin(camYaw);
+  const wx = ix * c + iz * s, wz = -ix * s + iz * c;
+  vel.x = (vel.x + wx * STEER * dt) * (1 - DRAG * dt);
+  vel.z = (vel.z + wz * STEER * dt) * (1 - DRAG * dt);
+  if (Math.hypot(vel.x, vel.z) > 0.5) taxi.rotation.y = Math.atan2(vel.x, vel.z) + Math.PI;
+
+  const prevBottom = pos.y - HY;
+  pos.addScaledVector(vel, dt);
+  collide(prevBottom);
+}
+
+// vertical speed gauge: top = rising fast, bottom = falling fast; green band = safe landing fall speed
+const G_MAX = 8, G_MIN = -12;
+const gaugeY = v => (G_MAX - Math.max(G_MIN, Math.min(G_MAX, v))) / (G_MAX - G_MIN) * 100;
+const setZone = (id, from, to) => Object.assign(document.getElementById(id).style, { top: gaugeY(from) + '%', height: gaugeY(to) - gaugeY(from) + '%' });
+setZone('zUp', G_MAX, 0); setZone('zSafe', 0, -SAFE_VY); setZone('zDanger', -SAFE_VY, G_MIN);
+const needle = document.getElementById('needle'), gaugeVal = document.getElementById('gaugeVal');
+
+function hud() {
+  const h = Math.hypot(vel.x, vel.z), vy = vel.y;
+  const ok = touchdown(vy, h) === 'land';
+  needle.style.top = gaugeY(vy) + '%';
+  needle.style.background = -vy > SAFE_VY ? '#ff0' : '#fff';
+  gaugeVal.textContent = (vy >= 0 ? '+' : '') + vy.toFixed(1);
+  hudEl.innerHTML =
+    `<b>$${money}</b><br>` +
+    (passenger ? `Passenger → <b style="color:${hex(passenger.dest.color)}">${passenger.dest.name}</b> (${passenger.time.toFixed(0)}s)<br>`
+               : 'No passenger — land next to a waiting guest<br>') +
+    `<span style="color:${ok ? '#6f6' : '#f66'}">Fall ${Math.max(0, -vy).toFixed(1)} · Side ${h.toFixed(1)} ${ok ? '(safe to land)' : '(too fast!)'}</span>` +
+    (landed ? `<br>Landed on ${landed.name}` : '');
+}
+
+respawn();
+let last = performance.now();
+renderer.setAnimationLoop(t => {
+  update(Math.min(0.05, (t - last) / 1000)); last = t;
+  camTarget.lerp(pos, 0.1); // smooth follow; the orbit itself reacts at once
+  camera.position.set(
+    camTarget.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+    camTarget.y + Math.sin(camPitch) * camDist,
+    camTarget.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
+  camera.lookAt(camTarget);
+  hud();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
