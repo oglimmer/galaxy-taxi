@@ -18,6 +18,7 @@ It is one HTML file. It uses [three.js](https://threejs.org/), which the page lo
 - Guests appear on the pads. A guest's color is the color of the pad they want to go to.
 - Land on a guest's pad, and the guest walks to the taxi. A light beam then shows the drop-off pad.
 - When you land there, you get paid. The fare is $15, plus a bonus for distance, minus $0.5 for every second of the ride. The lowest fare is $5. The text at the top left shows the fare now.
+- If you fly into a guest, the guest dies. A waiting guest is then lost, and a new guest appears.
 - Only one guest waits at a time. The next guest appears after you deliver one, or after you crash with one.
 
 ## Fuel

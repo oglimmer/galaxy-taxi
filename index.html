@@ -71,6 +71,12 @@ console.assert(touchdown(-2, 1) === 'land', 'slow landing should land');
 console.assert(touchdown(-6, 1) === 'crash', 'fast drop should crash');
 console.assert(touchdown(-2, 5) === 'crash', 'sideways skid should crash');
 
+// taxi (center t) touches a guest whose middle is at (gx, gy, gz): feet at gy-0.6, head at gy+1.2, ~0.6 wide
+const hitsGuest = (t, gx, gy, gz) => Math.abs(t.x - gx) < HX + 0.3 && Math.abs(t.z - gz) < HZ + 0.3 && t.y - HY < gy + 1.2 && t.y + HY > gy - 0.6;
+console.assert(hitsGuest({ x: 0, y: 1, z: 0 }, 1, 0.8, 0), 'taxi on a guest hits');
+console.assert(!hitsGuest({ x: 0, y: 3, z: 0 }, 0, 0.8, 0), 'taxi above a guest misses');
+console.assert(!hitsGuest({ x: 3, y: 1, z: 0 }, 0, 0.8, 0), 'taxi beside a guest misses');
+
 // --- scene ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1026);
@@ -349,6 +355,7 @@ function noiseBurst(dur, vol, freq) {
 const sfx = {
   land: () => { tone('sine', 140, 50, 0.25, 0.6); noiseBurst(0.12, 0.3, 1500); },
   crash: () => { noiseBurst(1.2, 0.9, 3000); tone('sawtooth', 120, 30, 0.8, 0.4); },
+  hit: () => { noiseBurst(0.25, 0.7, 900); tone('sine', 180, 50, 0.35, 0.5); },
   cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
   hail: () => {
     if (!('speechSynthesis' in window)) return;
@@ -410,6 +417,16 @@ function makeGuest(color, x, padTop, z) {
   return g;
 }
 function removeGuest(g) { scene.remove(g); people.delete(g); }
+// the taxi hit g: it stops walking, falls over away from the taxi, and goes away after 2s. A waiting guest is lost.
+function killGuest(g) {
+  g.userData.dead = true; g.userData.fall = 0;
+  for (const w of [...walkers]) if (w.g === g) walkers.splice(walkers.indexOf(w), 1);
+  for (const p of pads) if (p.guest?.mesh === g) p.guest = null;
+  g.rotation.order = 'YXZ'; // turn to face away from the taxi first, then tip forward
+  g.rotation.y = Math.atan2(g.position.x - pos.x, g.position.z - pos.z);
+  sfx.hit(); say('Ouch! You hit a guest.', 2);
+  setTimeout(() => removeGuest(g), 2000);
+}
 // walk g to (x,z), stop `stopDist` before it; `keep()` false cancels the walk where the guest stands
 function walkTo(g, x, z, stopDist, done, keep = () => true) { walkers.push({ g, x, z, stopDist, done, keep }); }
 
@@ -460,7 +477,13 @@ function update(dt) {
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
   if (passenger) passenger.time += dt;
-  for (const g of people) g.position.y = g.userData.y + Math.abs(Math.sin(performance.now() / 300)) * 0.3;
+  for (const g of people) {
+    const u = g.userData;
+    if (u.dead) { // fall over in 0.25s and lie flat on the pad
+      u.fall = Math.min(1, u.fall + dt * 4);
+      g.rotation.x = u.fall * Math.PI / 2; g.position.y = u.y - 0.43 * u.fall;
+    } else g.position.y = u.y + Math.abs(Math.sin(performance.now() / 300)) * 0.3;
+  }
   for (const w of [...walkers]) {
     const g = w.g, dx = w.x - g.position.x, dz = w.z - g.position.z, d = Math.hypot(dx, dz);
     if (!w.keep() || d <= w.stopDist + 0.05) {
@@ -480,6 +503,12 @@ function update(dt) {
   flame.visible = up;
   if (up) fuel = Math.max(0, fuel - FUEL_BURN * dt);
   if (landed && up) landed = null;
+  // a guest dies only when the taxi flies into them; one already next to the taxi (e.g. at take-off) is safe until apart
+  for (const g of people) {
+    const hit = !g.userData.dead && hitsGuest(pos, g.position.x, g.userData.y, g.position.z);
+    if (hit && !landed && !g.userData.touching) killGuest(g);
+    g.userData.touching = hit;
+  }
   if (landed) {
     if (landed === GAS && fuel < FUEL_MAX && money > 0) {
       const add = Math.min(REFUEL_RATE * dt, FUEL_MAX - fuel, money / FUEL_PRICE);
