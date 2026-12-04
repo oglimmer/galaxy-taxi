@@ -318,7 +318,7 @@ beam.castShadow = beam.receiveShadow = false;
 // --- state ---
 const pos = taxi.position, vel = new THREE.Vector3();
 let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0;
-// --- sound: all made with Web Audio + the browser's speech voice, no sound files ---
+// --- sound: effects made with Web Audio; voice lines are recorded files in sounds/ ---
 // Browsers allow audio only after the first key press or click, so the engine starts then.
 let ac = null, noiseBuf = null, thrustGain = null;
 function startAudio() {
@@ -352,21 +352,18 @@ function noiseBurst(dur, vol, freq) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
 }
+// recorded voice lines in sounds/ (made with ElevenLabs)
+function voice(name) {
+  const a = new Audio(`sounds/${name}.mp3`);
+  return () => { a.currentTime = 0; a.play().catch(() => {}); }; // no sound is better than a stuck game
+}
 const sfx = {
   land: () => { tone('sine', 140, 50, 0.25, 0.6); noiseBurst(0.12, 0.3, 1500); },
   crash: () => { noiseBurst(1.2, 0.9, 3000); tone('sawtooth', 120, 30, 0.8, 0.4); },
   hit: () => { noiseBurst(0.25, 0.7, 900); tone('sine', 180, 50, 0.35, 0.5); },
   cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
-  hail: () => sfx.speak('Hey, taxi!'),
-  speak: text => {
-    if (!('speechSynthesis' in window)) return;
-    const u = new SpeechSynthesisUtterance(text);
-    // macOS has real robot voices; elsewhere a very low pitch sounds robotic enough
-    const voices = speechSynthesis.getVoices();
-    const robot = voices.find(v => /zarvox/i.test(v.name)) || voices.find(v => /trinoids|robot/i.test(v.name));
-    if (robot) u.voice = robot; else { u.pitch = 0.1; u.rate = 0.85; }
-    speechSynthesis.speak(u);
-  },
+  hail: voice('hey-taxi'),
+  pad: [1, 2, 3, 4, 5].map(n => voice('pad' + n)), // "Pad N please", index = pad index
 };
 
 const keys = {};
@@ -451,7 +448,7 @@ function onLanded(p) {
       beam.position.set(passenger.dest.x, passenger.dest.h + 40, passenger.dest.z);
       beam.material.color.setHex(passenger.dest.color); beam.visible = true;
       say('To ' + passenger.dest.name + '!');
-      sfx.speak(`Pad ${pads.indexOf(passenger.dest) + 1} please`);
+      sfx.pad[pads.indexOf(passenger.dest)]();
     }, () => landed === p && !passenger); // taxi left: guest waits where they are
   }
 }
