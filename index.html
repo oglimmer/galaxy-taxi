@@ -357,9 +357,10 @@ const sfx = {
   crash: () => { noiseBurst(1.2, 0.9, 3000); tone('sawtooth', 120, 30, 0.8, 0.4); },
   hit: () => { noiseBurst(0.25, 0.7, 900); tone('sine', 180, 50, 0.35, 0.5); },
   cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
-  hail: () => {
+  hail: () => sfx.speak('Hey, taxi!'),
+  speak: text => {
     if (!('speechSynthesis' in window)) return;
-    const u = new SpeechSynthesisUtterance('Hey, taxi!');
+    const u = new SpeechSynthesisUtterance(text);
     // macOS has real robot voices; elsewhere a very low pitch sounds robotic enough
     const voices = speechSynthesis.getVoices();
     const robot = voices.find(v => /zarvox/i.test(v.name)) || voices.find(v => /trinoids|robot/i.test(v.name));
@@ -450,6 +451,7 @@ function onLanded(p) {
       beam.position.set(passenger.dest.x, passenger.dest.h + 40, passenger.dest.z);
       beam.material.color.setHex(passenger.dest.color); beam.visible = true;
       say('To ' + passenger.dest.name + '!');
+      sfx.speak(`Pad ${pads.indexOf(passenger.dest) + 1} please`);
     }, () => landed === p && !passenger); // taxi left: guest waits where they are
   }
 }
