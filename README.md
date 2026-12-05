@@ -71,7 +71,7 @@ Then open http://localhost:8000.
 
 ## Deploy
 
-### Kubernetes (https://space.oglimmer.com/, both modes)
+Kubernetes: https://space.oglimmer.com/
 
 The image is `registry.oglimmer.com/galaxy-taxi` (arm64). The Helm chart is `helm/galaxy-taxi`: one pod, one Service, a Traefik Ingress with a cert-manager certificate, and a 64Mi Longhorn volume for the high scores. `helm uninstall` keeps the volume. Keep it at 1 pod: the shared world lives in the pod's memory.
 
@@ -79,10 +79,6 @@ The image is `registry.oglimmer.com/galaxy-taxi` (arm64). The Helm chart is `hel
 ./oglimmer.sh build   # build + push the image, restart the pod
 ./oglimmer.sh helm    # first install, and after chart changes
 ```
-
-### GitHub Pages (Practice only)
-
-`.github/workflows/pages.yml` publishes the game to GitHub Pages on each push to `master`. In the repo, set **Settings → Pages → Source** to **GitHub Actions**. GitHub Pages has no Go server, so there only Practice works. Real world shows "No connection to the server" and you fly alone.
 
 ## Tuning
 

@@ -121,8 +121,14 @@ let camYaw = 0, camPitch = Math.atan2(18, 28), camDist = Math.hypot(18, 28), dra
 const camTarget = new THREE.Vector3();
 const cv = renderer.domElement;
 cv.style.cursor = 'grab';
-cv.addEventListener('pointerdown', e => { dragging = true; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
-cv.addEventListener('pointerup', () => { dragging = false; cv.style.cursor = 'grab'; });
+// mouse: pointer lock hides the cursor and keeps it in place while dragging; it comes back where it was
+cv.addEventListener('pointerdown', e => {
+  dragging = true; cv.style.cursor = 'grabbing';
+  if (e.pointerType === 'mouse') cv.requestPointerLock()?.catch?.(() => {}); // refused lock: plain drag still works
+  else cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointerup', () => { dragging = false; cv.style.cursor = 'grab'; document.exitPointerLock(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) dragging = false; }); // Esc ends the lock
 cv.addEventListener('pointermove', e => {
   if (!dragging) return;
   camYaw -= e.movementX * 0.005;
@@ -682,7 +688,7 @@ fetch('api/highscores').then(r => r.json()).then(list => {
     li.append(span); ol.append(li);
   }
   ol.hidden = document.getElementById('scoresTitle').hidden = false;
-}).catch(() => {}); // no server (GitHub Pages): no list
+}).catch(() => {}); // no server (index.html opened as a file): no list
 
 // --- gun (E) and shield (F) ---
 // Bullets fly straight ahead, level. Only the shooter's game checks its bullet against taxis; the server checks the shot is real.
