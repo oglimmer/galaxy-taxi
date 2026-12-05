@@ -70,9 +70,7 @@ type player struct {
 	shotAt     time.Time // last shot
 	shotUsed   bool      // the last shot already hit someone
 	shieldAt   time.Time // last time the shield went on
-	best       int       // most money in this visit
-	asked      bool      // got the high score name question
-	entry      *entry    // high score line, once named; it follows best
+	money      int       // the player's money, from the last state
 	out        chan any
 }
 
@@ -142,22 +140,17 @@ func (w *world) handle(id int, p *player, m msg, now time.Time) {
 		q.crashUntil = now.Add(3 * time.Second)
 		q.send(map[string]string{"t": "crash", "why": "shot"})
 		p.send(map[string]string{"t": "kill"}) // the shooter gets the bounty
-	case "name": // the player answers the high score question
-		if p.asked && p.entry == nil && w.board.qualifies(p.best) {
-			p.entry = &entry{Name: cleanName(m.Name), Score: p.best}
-			w.board.add(p.entry)
+	case "name": // the player quits: their money goes into the high scores and back to 0
+		if !w.board.qualifies(p.money) {
+			p.send(map[string]string{"t": "nosave"})
+			return
 		}
+		w.board.add(&entry{Name: cleanName(m.Name), Score: p.money})
+		p.send(map[string]any{"t": "saved", "score": p.money})
+		p.money = 0
 	default: // state
-		if money := int(m.Money); money > p.best && money < 1e9 {
-			p.best = money
-			if p.entry != nil {
-				p.entry.Score = money
-				w.board.sort()
-				w.board.save()
-			} else if !p.asked && w.board.qualifies(money) {
-				p.asked = true
-				p.send(map[string]string{"t": "top"})
-			}
+		if money := int(m.Money); money >= 0 && money < 1e9 {
+			p.money = money
 		}
 		st := m.State
 		if st.Shield && !p.st.Shield { // shield goes on

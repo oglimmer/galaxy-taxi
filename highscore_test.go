@@ -11,27 +11,34 @@ func TestHighScore(t *testing.T) {
 	w := &world{players: map[int]*player{}, board: loadBoard(path)}
 	p := &player{out: make(chan any, 16)}
 	w.players[1] = p
-	got := func() (ts []string) {
+	last := func() (m map[string]any) {
 		for len(p.out) > 0 {
-			if m, ok := (<-p.out).(map[string]string); ok {
-				ts = append(ts, m["t"])
+			switch v := (<-p.out).(type) {
+			case map[string]any:
+				m = v
+			case map[string]string:
+				m = map[string]any{"t": v["t"]}
 			}
 		}
 		return
 	}
 
-	w.handle(1, p, msg{T: "name", Name: "cheat"}, now0)
-	if len(w.board.list) != 0 {
-		t.Fatal("a name without the question must be ignored")
+	w.handle(1, p, msg{T: "name", Name: "broke"}, now0)
+	if len(w.board.list) != 0 || last()["t"] != "nosave" {
+		t.Fatal("quit with $0 must not save")
 	}
-	w.handle(1, p, msg{Money: 50}, now0)
-	w.handle(1, p, msg{Money: 60}, now0)
-	if g := got(); len(g) != 1 || g[0] != "top" {
-		t.Fatalf("want one 'top' question, got %v", g)
-	}
+	w.handle(1, p, msg{Money: 80.7}, now0)
 	w.handle(1, p, msg{T: "name", Name: "  Ace\x00Pilot with a very long name  "}, now0)
-	w.handle(1, p, msg{Money: 80}, now0) // the entry follows the best money
-	w.handle(1, p, msg{Money: 20}, now0) // spending does not lower it
+	if m := last(); m["t"] != "saved" || m["score"] != 80 {
+		t.Fatalf("want saved $80, got %v", m)
+	}
+	if p.money != 0 {
+		t.Fatal("money goes back to 0 after quit")
+	}
+	w.handle(1, p, msg{T: "name", Name: "again"}, now0)
+	if len(w.board.list) != 1 {
+		t.Fatal("a second quit right away has $0 and must not save")
+	}
 
 	b := loadBoard(path) // as after a restart
 	if len(b.list) != 1 || b.list[0].Name != "AcePilot with a " || b.list[0].Score != 80 {

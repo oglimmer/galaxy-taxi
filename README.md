@@ -12,8 +12,10 @@ It is one HTML file. It uses [three.js](https://threejs.org/), which the page lo
 
 ### High scores (Real world)
 
-- The score is the most money you had in one visit. Spending money on fuel or shots does not lower it.
-- The server keeps the top 100. When your money gets into the top 100, the game asks for your name once, after your next crash (never while you fly). After that, your line grows with your money.
+- After a crash, if your money is enough for the top 100, the game asks: continue or quit.
+- Continue: you keep your money and fly on.
+- Quit: you type your name. Your money goes into the high scores, and your money goes back to $0.
+- The server keeps the top 100.
 - The start screen shows the list.
 - The list is in a JSON file. Set the path with `HIGHSCORE_FILE` (default `highscores.json`). In Kubernetes it is on a small volume, so it stays after a restart.
 

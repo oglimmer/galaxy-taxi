@@ -58,10 +58,12 @@
   <small>Difficulty = how hard a landing the taxi can take · Real world is always Easy: other taxis fly too, and you crash if you hit one</small>
 </div>
 <form id="top" hidden>
-  <b>New high score!</b><br>
+  <b id="topText"></b><br>
+  <button type="button" id="topSkip">Continue: keep my money</button><br>
+  <small>or quit: your money goes into the high scores, and you start again at $0</small><br>
   <label for="topName">Your name:</label>
-  <input id="topName" maxlength="16" autocomplete="nickname"><br>
-  <button type="submit">Save</button><button type="button" id="topSkip">Skip</button>
+  <input id="topName" maxlength="16" autocomplete="nickname">
+  <button type="submit">Quit and save</button>
 </form>
 <div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · E: shoot ($10, every 15s) · F: shield (5s, every 30s) · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
@@ -438,7 +440,7 @@ function crash(why = 'CRASH!') {
   sfx.crash();
   say(passenger ? why + ' Passenger lost.' : why, 2);
   passenger = null; beam.visible = false;
-  if (topPending) { topPending = false; askName(); } // the name box waits for a crash: it takes the keys, so never while flying
+  if (ws) checkTop(); // only after a crash: the box takes the keys, so never while flying
 }
 
 function spawnGuest() {
@@ -615,7 +617,8 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'hello') { myId = m.id; setHome(m.home); respawn(); }
     else if (m.t === 'crash' && taxi.visible) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
-    else if (m.t === 'top') { topPending = true; say('New high score! Enter your name after your next crash.', 3); }
+    else if (m.t === 'saved') { money = 0; say(`$${m.score} saved to the high scores. You start again at $0.`, 3); }
+    else if (m.t === 'nosave') say('Too late: your money is no longer enough for the high scores.', 3);
     else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`HIT! +$${SHOT_BOUNTY}`); }
     else if (m.t === 'shot') { addBullet(m.x, m.y, m.z, m.dx, m.dz, false, String(m.by)); sfx.shot(); }
     else if (m.t === 's') {
@@ -648,22 +651,28 @@ function netUpdate(dt) {
   send({ t: 's', x: pos.x, y: pos.y, z: pos.z, ry: taxi.rotation.y, up: flame.visible && taxi.visible, alive: taxi.visible, ghost, shield: shieldT > 0, money });
 }
 
-// --- high score (Real world): the server keeps the top 100 by best money and asks once when you get in ---
+// --- high score (Real world): the server keeps the top 100. After a crash with enough money for it,
+// the player picks: continue and keep the money, or quit, which saves the money as a high score and starts at $0.
 const topEl = document.getElementById('top'), topName = document.getElementById('topName');
-let topPending = false;
-function askName() {
-  topEl.hidden = false;
-  topName.value = localStorage.getItem('taxiName') ?? '';
-  topName.focus();
+const qualifies = (m, list) => m > 0 && (list.length < 100 || m > list[list.length - 1].score);
+console.assert(qualifies(5, []) && !qualifies(0, []) && !qualifies(5, Array(100).fill({ score: 5 })), 'high score check');
+function checkTop() {
+  fetch('api/highscores').then(r => r.json()).then(list => {
+    const m = Math.floor(money);
+    if (!qualifies(m, list) || !topEl.hidden) return;
+    document.getElementById('topText').textContent = `You have $${m}: enough for the high scores!`;
+    topEl.hidden = false;
+    topName.value = localStorage.getItem('taxiName') ?? '';
+    topName.focus();
+  }).catch(() => {});
 }
 topEl.addEventListener('submit', e => {
   e.preventDefault();
   localStorage.setItem('taxiName', topName.value);
-  send({ t: 'name', name: topName.value });
+  send({ t: 'name', name: topName.value }); // the server answers 'saved' (money goes to 0) or 'nosave'
   topEl.hidden = true; topName.blur();
-  say('Saved! Your high score grows with your money.', 2.5);
 });
-document.getElementById('topSkip').addEventListener('click', () => { topEl.hidden = true; });
+document.getElementById('topSkip').addEventListener('click', () => { topEl.hidden = true; document.activeElement.blur(); });
 fetch('api/highscores').then(r => r.json()).then(list => {
   const ol = document.getElementById('scores');
   if (!list.length) { ol.style.listStyle = 'none'; ol.append(Object.assign(document.createElement('li'), { textContent: 'No high scores yet. Be the first!' })); }

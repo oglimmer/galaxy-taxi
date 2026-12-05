@@ -13,7 +13,7 @@ import (
 
 const topN = 100
 
-// entry is one high score line: a player's best money in one Real world visit.
+// entry is one high score line: a player's money when they quit.
 type entry struct {
 	Name  string `json:"name"`
 	Score int    `json:"score"`
