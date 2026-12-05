@@ -255,7 +255,8 @@ addBox(0, -28, 6, 6, 0, 26, 0x39404d, lit);
 addBox(15, 12, 7, 5, 0, 14, 0x39404d, lit);
 addBox(-15, -5, 5, 8, 0, 22, 0x39404d, lit);
 addBox(-5, 35, 10, 4, 0, 11, 0x39404d, lit);
-addBox(33, -5, 16, 2, 15, 17, 0x884444); // floating bar
+addBox(33, -5, 16, 2, 15, 17, 0x884444); // bridge bar
+for (const x of [26, 40]) addBox(x, -5, 1.5, 1.5, 0, 15, 0x884444); // its two pillars
 addBox(-45, 0, 4, 4, 0, 30, 0x39404d, lit);
 
 // --- ground: a night city seen from above. 10x10 blocks of 20 units, roads between them ---
@@ -371,6 +372,9 @@ beam.castShadow = beam.receiveShadow = false;
 const pos = taxi.position, vel = new THREE.Vector3();
 let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0;
 let shotCd = 0, shieldT = 0, shieldCd = 0;
+let falling = false; // crashed taxi drops to the ground, then burns for crashT seconds
+const alive = () => crashT <= 0;
+const prevPos = new THREE.Vector3();
 let ghostT = 0, ghost = false; // after a respawn you cannot crash into other taxis, so all can start on the same pad
 // --- sound: effects made with Web Audio; voice lines are recorded files in sounds/ ---
 // Browsers allow audio only after the first key press or click, so the engine starts then.
@@ -438,11 +442,34 @@ function respawn(at = home) {
   landed = at; vel.set(0, 0, 0);
   fuel = Math.max(fuel, EMERGENCY_FUEL);
   pos.set(landed.x, landed.h + HY + 0.2, landed.z);
-  taxi.visible = true;
+  taxi.rotation.x = taxi.rotation.z = 0; fire.visible = false;
   ghostT = 3;
 }
+// the wreck's fire: a few flickering cones; update() scales them each frame
+const fire = new THREE.Group();
+for (const [x, z, h] of [[0, 0, 2.4], [0.6, 0.4, 1.6], [-0.5, -0.5, 1.8]]) {
+  const c = mesh(new THREE.ConeGeometry(0.5, h, 8), 0xff5500, x, h / 2, z, { emissive: 0xff3300, emissiveIntensity: 1.5, transparent: true, opacity: 0.85 });
+  c.castShadow = false; fire.add(c);
+}
+fire.visible = false; scene.add(fire);
+// highest thing under the taxi (pad, roof or ground) that the wreck lands on
+const floorUnder = () => Math.max(0, ...solids.filter(b => Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 && b.top <= pos.y - HY + 0.01).map(b => b.top));
+function wreck(dt) {
+  if (falling) {
+    vel.y -= GRAVITY * dt; pos.y += vel.y * dt;
+    taxi.rotation.x += 4 * dt; taxi.rotation.z += 3 * dt; // tumble on the way down
+    const floor = floorUnder();
+    if (pos.y - HY > floor) return;
+    pos.y = floor + HY; falling = false; sfx.hit();
+    taxi.rotation.x = 0; taxi.rotation.z = Math.PI; // lands on its roof
+    fire.visible = true;
+  }
+  fire.position.set(pos.x, pos.y, pos.z);
+  for (const c of fire.children) c.scale.set(1, 0.7 + Math.random() * 0.6, 1);
+  if ((crashT -= dt) <= 0) respawn();
+}
 function crash(why = 'CRASH!') {
-  crashT = 2; shieldT = 0; taxi.visible = false; vel.set(0, 0, 0); landed = null; // landed = null also stops a guest walking to the taxi
+  crashT = 1.5; falling = true; flame.visible = false; shieldT = 0; vel.set(0, Math.min(0, vel.y), 0); landed = null; // landed = null also stops a guest walking to the taxi
   sfx.crash();
   say(passenger ? why + ' Passenger lost.' : why, 2);
   passenger = null; beam.visible = false;
@@ -564,7 +591,7 @@ function update(dt) {
 
   const up = !!keys.Space && fuel > 0 && crashT <= 0;
   if (thrustGain) thrustGain.gain.setTargetAtTime(up ? 0.35 : 0, ac.currentTime, 0.05);
-  if (crashT > 0) { if ((crashT -= dt) <= 0) respawn(); return; }
+  if (!alive()) return wreck(dt);
 
   flame.visible = up;
   if (up) fuel = Math.max(0, fuel - FUEL_BURN * dt);
@@ -597,8 +624,10 @@ function update(dt) {
   if (Math.hypot(vel.x, vel.z) > 0.5) taxi.rotation.y = Math.atan2(vel.x, vel.z) + Math.PI;
 
   const prevBottom = pos.y - HY;
+  prevPos.copy(pos);
   pos.addScaledVector(vel, dt);
   collide(prevBottom);
+  if (!alive()) pos.copy(prevPos); // crashed: go back to where it hit nothing, so the wreck does not fall inside a wall
 }
 
 // --- "Real world" mode: the Go server (main.go) relays every taxi and decides taxi-taxi crashes ---
@@ -615,6 +644,7 @@ function otherTaxi() {
   g.userData.flame = flame.clone(); g.add(g.userData.flame);
   g.userData.bubble = bubble.clone(); g.add(g.userData.bubble);
   g.traverse(o => { o.castShadow = true; });
+  g.userData.fire = fire.clone(); g.userData.fire.rotation.z = Math.PI; g.add(g.userData.fire); // the taxi lies on its roof, so turn the fire back up
   scene.add(g); return g;
 }
 function connect() {
@@ -622,7 +652,7 @@ function connect() {
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.t === 'hello') { myId = m.id; setHome(m.home); respawn(); }
-    else if (m.t === 'crash' && taxi.visible) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
+    else if (m.t === 'crash' && alive()) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
     else if (m.t === 'saved') { money = 0; say(`$${m.score} saved to the high scores. You start again at $0.`, 3); }
     else if (m.t === 'nosave') say('Too late: your money is no longer enough for the high scores.', 3);
     else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`HIT! +$${SHOT_BOUNTY}`); }
@@ -646,15 +676,19 @@ const target = new THREE.Vector3();
 function netUpdate(dt) {
   for (const o of others.values()) { // glide to the last known spot: server updates come only 20 times a second
     const s = o.userData.s;
-    o.visible = s.alive; o.rotation.y = s.ry; o.userData.flame.visible = s.up; o.userData.bubble.visible = s.shield;
+    o.visible = s.alive || s.wreck > 0; o.rotation.y = s.ry;
+    // wreck 1 = falling (tumble), 2 = burning on its roof
+    o.rotation.x = s.wreck === 1 ? performance.now() / 250 : 0; o.rotation.z = s.wreck === 1 ? performance.now() / 330 : s.wreck === 2 ? Math.PI : 0;
+    o.userData.fire.visible = s.wreck === 2;
+    for (const c of o.userData.fire.children) c.scale.set(1, 0.7 + Math.random() * 0.6, 1); o.userData.flame.visible = s.up; o.userData.bubble.visible = s.shield;
     o.position.lerp(target.set(s.x, s.y, s.z), Math.min(1, dt * 15));
   }
   ghostT = Math.max(0, ghostT - dt);
   // stay a ghost until the 3s are over and you no longer sit inside another taxi
-  ghost = ghostT > 0 || (ghost && [...others.values()].some(o => o.visible && taxisTouch(pos, o.position)));
+  ghost = ghostT > 0 || (ghost && [...others.values()].some(o => o.userData.s.alive && taxisTouch(pos, o.position)));
   if ((sendT -= dt) > 0) return;
   sendT = 0.05;
-  send({ t: 's', x: pos.x, y: pos.y, z: pos.z, ry: taxi.rotation.y, up: flame.visible && taxi.visible, alive: taxi.visible, ghost, shield: shieldT > 0, money });
+  send({ t: 's', x: pos.x, y: pos.y, z: pos.z, ry: taxi.rotation.y, up: flame.visible && alive(), alive: alive(), wreck: alive() ? 0 : falling ? 1 : 2, ghost, shield: shieldT > 0, money });
 }
 
 // --- high score (Real world): the server keeps the top 100. After a crash with enough money for it,
@@ -720,13 +754,13 @@ function steer(dir, p, targets, dt) {
 function updateBullets(dt) {
   for (const b of [...bullets]) {
     const p = b.m.position, targets = [];
-    for (const [id, o] of others) if (id !== b.by && o.visible && !o.userData.s.ghost) targets.push(o.position);
-    if (!b.mine && taxi.visible && !ghost) targets.push(pos); // another player's bullet can home in on me
+    for (const [id, o] of others) if (id !== b.by && o.userData.s.alive && !o.userData.s.ghost) targets.push(o.position);
+    if (!b.mine && alive() && !ghost) targets.push(pos); // another player's bullet can home in on me
     p.addScaledVector(steer(b.dir, p, targets, dt), SHOT_SPEED * dt);
     let gone = (b.t -= dt) <= 0 || solids.some(s => inBox(p, s));
     if (!gone && b.mine) for (const [id, o] of others) {
       const s = o.userData.s;
-      if (!o.visible || s.ghost || !bulletHits(p, o.position)) continue;
+      if (!s.alive || s.ghost || !bulletHits(p, o.position)) continue;
       gone = true;
       if (s.shield) say('Blocked by a shield!');
       else send({ t: 'hit', id: +id }); // the server answers 'kill' if the hit counts
@@ -736,7 +770,7 @@ function updateBullets(dt) {
   }
 }
 function shoot() {
-  if (!taxi.visible) return;
+  if (!alive()) return;
   if (money < SHOT_PRICE) return say(`A shot costs $${SHOT_PRICE}. Deliver a guest first.`);
   if (shotCd > 0) return say(`Gun ready in ${Math.ceil(shotCd)}s`);
   money -= SHOT_PRICE; shotCd = SHOT_COOLDOWN; sfx.shot();
@@ -746,7 +780,7 @@ function shoot() {
   send({ t: 'shot', x, y: pos.y, z, dx, dz });
 }
 function shield() {
-  if (!taxi.visible) return;
+  if (!alive()) return;
   if (shieldCd > 0) return say(`Shield ready in ${Math.ceil(shieldCd)}s`);
   shieldT = SHIELD_TIME; shieldCd = SHIELD_COOLDOWN; sfx.shield();
 }

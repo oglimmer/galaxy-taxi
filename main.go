@@ -44,6 +44,7 @@ type State struct {
 	Alive  bool    `json:"alive"`  // false while crashed or before the game starts
 	Ghost  bool    `json:"ghost"`  // just respawned: cannot crash into others yet
 	Shield bool    `json:"shield"` // shots and taxis cannot crash it
+	Wreck  int     `json:"wreck"`  // 1 = crashed and falling, 2 = burning on the ground
 }
 
 // shortcut: money is counted in the browser, so a changed browser can fake a high score; move money to the server if that happens
