@@ -1,0 +1,31 @@
+# The Go server serves the game and the /ws multiplayer socket. No database, no secrets.
+image:
+  repository: registry.oglimmer.com/galaxy-taxi
+  pullPolicy: Always
+  tag: latest
+
+imagePullSecrets:
+  - name: oglimmerregistrykey
+
+port: 8080
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 64Mi
+  requests:
+    cpu: 10m
+    memory: 16Mi
+
+# The high score file (top 100). Retain: the scores survive even a helm uninstall.
+persistence:
+  storageClass: longhorn-local
+  size: 64Mi
+
+# Traefik passes WebSockets through by default.
+ingress:
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: "oglimmer-com-dns"
+  host: space.oglimmer.com
+  tlsSecretName: tls-space-ingress-dns

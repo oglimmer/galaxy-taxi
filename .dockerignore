@@ -1,0 +1,6 @@
+.git
+.github
+helm
+*.md
+galaxytaxi
+highscores.json*

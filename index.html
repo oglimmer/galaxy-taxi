@@ -18,6 +18,11 @@
   #start button { font-size: 22px; padding: 10px 40px; min-width: 260px; cursor: pointer; border-radius: 6px; border: 2px solid #fff; background: #222; color: #fff; }
   #start button:hover, #start button:focus { background: #ffcc00; color: #000; }
   #start small { font-size: 14px; color: #ccc; }
+  #start label { font-size: 20px; margin: 0 10px; cursor: pointer; }
+  #scores { font-size: 14px; max-height: 30vh; overflow-y: auto; margin: 0; padding: 0 12px 0 40px; min-width: 260px; }
+  #scores li span { float: right; margin-left: 20px; color: #fc0; }
+  #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: rgba(0,0,0,0.85); border: 2px solid #fc0; border-radius: 8px; color: #fff; font-size: 18px; text-align: center; }
+  #top input, #top button { font-size: 18px; margin: 8px 4px 0; padding: 4px 10px; border-radius: 4px; }
   #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
@@ -39,13 +44,26 @@
   <span class="cap" id="fuelVal" style="bottom:-20px"></span>
 </div>
 <div id="start">
-  <b>Galaxy Taxi — choose difficulty</b>
-  <button data-vy="8" data-h="6">Easy</button>
-  <button data-vy="6" data-h="4.5">Medium</button>
-  <button data-vy="4" data-h="3">Hard</button>
-  <small>Difficulty = how hard a landing the taxi can take</small>
+  <b>Galaxy Taxi</b>
+  <div>
+    <label><input type="radio" name="mode" value="solo" checked> Practice (alone)</label>
+    <label><input type="radio" name="mode" value="multi"> Real world (with others)</label>
+  </div>
+  <b class="level">Choose difficulty</b>
+  <button data-vy="8" data-h="6" id="easy">Easy</button>
+  <button data-vy="6" data-h="4.5" class="level">Medium</button>
+  <button data-vy="4" data-h="3" class="level">Hard</button>
+  <b id="scoresTitle" hidden>High scores (Real world)</b>
+  <ol id="scores" hidden></ol>
+  <small>Difficulty = how hard a landing the taxi can take · Real world is always Easy: other taxis fly too, and you crash if you hit one</small>
 </div>
-<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
+<form id="top" hidden>
+  <b>New high score!</b><br>
+  <label for="topName">Your name:</label>
+  <input id="topName" maxlength="16" autocomplete="nickname"><br>
+  <button type="submit">Save</button><button type="button" id="topSkip">Skip</button>
+</form>
+<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · E: shoot ($10, every 15s) · F: shield (5s, every 30s) · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -56,6 +74,11 @@ const HX = 1.4, HY = 0.6, HZ = 1.4; // taxi half size for collisions
 // fuel: a full tank is ~60s of thrust, roughly 3-4 deliveries. Full refill = $50.
 const FUEL_MAX = 100, FUEL_BURN = 1.7, REFUEL_RATE = 15, FUEL_PRICE = 0.5;
 const EMERGENCY_FUEL = 25; // after a crash or tow you always get at least this much, so you are never stuck
+// gun and shield; main.go enforces the same numbers in Real world
+const SHOT_PRICE = 10, SHOT_COOLDOWN = 15, SHOT_SPEED = 60, SHOT_LIFE = 2, SHOT_BOUNTY = 100;
+// homing: a bullet turns toward the nearest taxi in a cone in front of it, but only slowly
+const HOMING_TURN = 4, HOMING_CONE = Math.cos(35 * Math.PI / 180), HOMING_RANGE = 70;
+const SHIELD_TIME = 5, SHIELD_COOLDOWN = 30;
 
 // fare: base + distance bonus, minus $0.5 for every second the guest rides
 function fareFor(from, to, seconds) {
@@ -201,6 +224,24 @@ loadModel('pump', m => { // model origin = bottom middle, screen faces +z
 });
 label('GAS', '#ffcc00').position.set(GAS.x - 3.4, GAS.h + 3.6, GAS.z - 3.4);
 
+// 8 home pads in a ring near the city edge: each player starts on their own (slot from the server; Practice = slot 0).
+// A home pad never has a guest and is never a destination (it is not in `pads`).
+const homes = Array.from({ length: 8 }, (_, k) => {
+  const a = k * Math.PI / 4, x = Math.round(Math.cos(a) * 70), z = Math.round(Math.sin(a) * 70);
+  const box = addBox(x, z, 7, 7, 0, 3, 0x444a55);
+  box.pad = { x, z, h: 3, name: 'Home pad', guest: null, slab: mesh(new THREE.BoxGeometry(7.2, 0.2, 7.2), 0x777777, x, 3.1, z) };
+  return box.pad;
+});
+let home = homes[0];
+const homeLabel = label('HOME', '#00e5ff');
+function setHome(k) {
+  home.slab.material.color.setHex(0x777777);
+  home = homes[k] ?? homes[0];
+  home.slab.material.color.setHex(0x00e5ff);
+  homeLabel.position.set(home.x, home.h + 5, home.z);
+}
+setHome(0);
+
 // obstacles
 addBox(0, -28, 6, 6, 0, 26, 0x39404d, lit);
 addBox(15, 12, 7, 5, 0, 14, 0x39404d, lit);
@@ -304,9 +345,12 @@ for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]])
   part(new THREE.CylinderGeometry(0.35, 0.35, 0.4), 0x333333, x, -0.35, z);
 const flame = part(new THREE.ConeGeometry(0.6, 1.6, 12), 0xff6600, 0, -1.3, 0, { emissive: 0xff4400 });
 flame.rotation.x = Math.PI;
+const bubble = part(new THREE.SphereGeometry(2.4, 24, 16), 0x66ccff, 0, 0, 0,
+  { transparent: true, opacity: 0.25, depthWrite: false, emissive: 0x2266aa }); // shield
+bubble.castShadow = bubble.receiveShadow = false; bubble.visible = false;
 scene.add(taxi);
 loadModel('taxi', m => { // front = Blender +Y = three -z, like the box taxi
-  for (const c of [...taxi.children]) if (c !== flame) taxi.remove(c);
+  for (const c of [...taxi.children]) if (c !== flame && c !== bubble) taxi.remove(c);
   taxi.add(m);
 });
 
@@ -318,6 +362,8 @@ beam.castShadow = beam.receiveShadow = false;
 // --- state ---
 const pos = taxi.position, vel = new THREE.Vector3();
 let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0;
+let shotCd = 0, shieldT = 0, shieldCd = 0;
+let ghostT = 0, ghost = false; // after a respawn you cannot crash into other taxis, so all can start on the same pad
 // --- sound: effects made with Web Audio; voice lines are recorded files in sounds/ ---
 // Browsers allow audio only after the first key press or click, so the engine starts then.
 let ac = null, noiseBuf = null, thrustGain = null;
@@ -361,28 +407,38 @@ const sfx = {
   land: () => { tone('sine', 140, 50, 0.25, 0.6); noiseBurst(0.12, 0.3, 1500); },
   crash: () => { noiseBurst(1.2, 0.9, 3000); tone('sawtooth', 120, 30, 0.8, 0.4); },
   hit: () => { noiseBurst(0.25, 0.7, 900); tone('sine', 180, 50, 0.35, 0.5); },
+  shot: () => { tone('square', 900, 150, 0.18, 0.2); noiseBurst(0.1, 0.4, 5000); },
+  shield: () => tone('sine', 300, 1200, 0.4, 0.3),
   cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
   hail: voice('hey-taxi'),
   pad: [1, 2, 3, 4, 5].map(n => voice('pad' + n)), // "Pad N please", index = pad index
 };
 
 const keys = {};
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return; // typing a name must not fly the taxi
+  keys[e.code] = true;
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (started && !e.repeat && e.code === 'KeyE') shoot();
+  if (started && !e.repeat && e.code === 'KeyF') shield();
+});
 addEventListener('keyup', e => { keys[e.code] = false; });
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
 
-function respawn() {
-  landed = GAS; vel.set(0, 0, 0);
+function respawn(at = home) {
+  landed = at; vel.set(0, 0, 0);
   fuel = Math.max(fuel, EMERGENCY_FUEL);
   pos.set(landed.x, landed.h + HY + 0.2, landed.z);
   taxi.visible = true;
+  ghostT = 3;
 }
-function crash() {
-  crashT = 2; taxi.visible = false; vel.set(0, 0, 0);
+function crash(why = 'CRASH!') {
+  crashT = 2; shieldT = 0; taxi.visible = false; vel.set(0, 0, 0); landed = null; // landed = null also stops a guest walking to the taxi
   sfx.crash();
-  say(passenger ? 'CRASH! Passenger lost.' : 'CRASH!', 2);
+  say(passenger ? why + ' Passenger lost.' : why, 2);
   passenger = null; beam.visible = false;
+  if (topPending) { topPending = false; askName(); } // the name box waits for a crash: it takes the keys, so never while flying
 }
 
 function spawnGuest() {
@@ -476,6 +532,9 @@ function update(dt) {
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
   if (passenger) passenger.time += dt;
+  shotCd = Math.max(0, shotCd - dt); shieldCd = Math.max(0, shieldCd - dt); shieldT = Math.max(0, shieldT - dt);
+  bubble.visible = shieldT > 0;
+  updateBullets(dt);
   for (const g of people) {
     const u = g.userData;
     if (u.dead) { // fall over in 0.25s and lie flat on the pad
@@ -514,7 +573,7 @@ function update(dt) {
       fuel += add; money -= add * FUEL_PRICE;
     } else if (fuel <= 0) { // stuck on a pad with an empty tank (or broke at the pump)
       say('Out of fuel! Towed to the gas station.', 2.5);
-      respawn();
+      respawn(GAS);
     }
     return;
   }
@@ -532,6 +591,149 @@ function update(dt) {
   const prevBottom = pos.y - HY;
   pos.addScaledVector(vel, dt);
   collide(prevBottom);
+}
+
+// --- "Real world" mode: the Go server (main.go) relays every taxi and decides taxi-taxi crashes ---
+// shortcut: guests are still per player (each player sees only their own guests); share them via the server if players should compete for fares
+const others = new Map(); // player id -> taxi of another player
+let ws = null, myId = 0, sendT = 0;
+const send = m => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+const taxisTouch = (a, b) => Math.abs(a.x - b.x) < 2 * HX && Math.abs(a.y - b.y) < 2 * HY && Math.abs(a.z - b.z) < 2 * HZ;
+console.assert(taxisTouch({ x: 0, y: 5, z: 0 }, { x: 2, y: 5.5, z: 1 }), 'close taxis touch');
+console.assert(!taxisTouch({ x: 0, y: 5, z: 0 }, { x: 0, y: 7, z: 0 }), 'taxi above does not touch');
+function otherTaxi() {
+  const g = new THREE.Group();
+  g.add(models.taxi ? models.taxi.clone() : new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 3), new THREE.MeshStandardMaterial({ color: 0xffcc00 })));
+  g.userData.flame = flame.clone(); g.add(g.userData.flame);
+  g.userData.bubble = bubble.clone(); g.add(g.userData.bubble);
+  g.traverse(o => { o.castShadow = true; });
+  scene.add(g); return g;
+}
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'hello') { myId = m.id; setHome(m.home); respawn(); }
+    else if (m.t === 'crash' && taxi.visible) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
+    else if (m.t === 'top') { topPending = true; say('New high score! Enter your name after your next crash.', 3); }
+    else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`HIT! +$${SHOT_BOUNTY}`); }
+    else if (m.t === 'shot') { addBullet(m.x, m.y, m.z, m.dx, m.dz, false, String(m.by)); sfx.shot(); }
+    else if (m.t === 's') {
+      for (const [id, s] of Object.entries(m.p)) {
+        if (+id === myId) continue;
+        if (!others.has(id)) others.set(id, otherTaxi()).get(id).position.set(s.x, s.y, s.z);
+        others.get(id).userData.s = s;
+      }
+      for (const [id, o] of others) if (!(id in m.p)) { scene.remove(o); others.delete(id); }
+    }
+  };
+  ws.onclose = () => {
+    say('No connection to the server. You fly alone now.', 3);
+    for (const o of others.values()) scene.remove(o);
+    others.clear(); ws = null;
+  };
+}
+const target = new THREE.Vector3();
+function netUpdate(dt) {
+  for (const o of others.values()) { // glide to the last known spot: server updates come only 20 times a second
+    const s = o.userData.s;
+    o.visible = s.alive; o.rotation.y = s.ry; o.userData.flame.visible = s.up; o.userData.bubble.visible = s.shield;
+    o.position.lerp(target.set(s.x, s.y, s.z), Math.min(1, dt * 15));
+  }
+  ghostT = Math.max(0, ghostT - dt);
+  // stay a ghost until the 3s are over and you no longer sit inside another taxi
+  ghost = ghostT > 0 || (ghost && [...others.values()].some(o => o.visible && taxisTouch(pos, o.position)));
+  if ((sendT -= dt) > 0) return;
+  sendT = 0.05;
+  send({ t: 's', x: pos.x, y: pos.y, z: pos.z, ry: taxi.rotation.y, up: flame.visible && taxi.visible, alive: taxi.visible, ghost, shield: shieldT > 0, money });
+}
+
+// --- high score (Real world): the server keeps the top 100 by best money and asks once when you get in ---
+const topEl = document.getElementById('top'), topName = document.getElementById('topName');
+let topPending = false;
+function askName() {
+  topEl.hidden = false;
+  topName.value = localStorage.getItem('taxiName') ?? '';
+  topName.focus();
+}
+topEl.addEventListener('submit', e => {
+  e.preventDefault();
+  localStorage.setItem('taxiName', topName.value);
+  send({ t: 'name', name: topName.value });
+  topEl.hidden = true; topName.blur();
+  say('Saved! Your high score grows with your money.', 2.5);
+});
+document.getElementById('topSkip').addEventListener('click', () => { topEl.hidden = true; });
+fetch('api/highscores').then(r => r.json()).then(list => {
+  const ol = document.getElementById('scores');
+  if (!list.length) { ol.style.listStyle = 'none'; ol.append(Object.assign(document.createElement('li'), { textContent: 'No high scores yet. Be the first!' })); }
+  for (const e of list) {
+    const li = document.createElement('li'), span = document.createElement('span');
+    li.textContent = e.name; span.textContent = '$' + e.score; // textContent: names are never HTML
+    li.append(span); ol.append(li);
+  }
+  ol.hidden = document.getElementById('scoresTitle').hidden = false;
+}).catch(() => {}); // no server (GitHub Pages): no list
+
+// --- gun (E) and shield (F) ---
+// Bullets fly straight ahead, level. Only the shooter's game checks its bullet against taxis; the server checks the shot is real.
+const bullets = [], bulletGeo = new THREE.SphereGeometry(0.3, 8, 6), bulletMat = new THREE.MeshBasicMaterial({ color: 0xff3355 });
+const inBox = (p, b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2 && p.y > b.bottom && p.y < b.top;
+const bulletHits = (p, t) => Math.abs(p.x - t.x) < HX + 0.3 && Math.abs(p.y - t.y) < HY + 0.3 && Math.abs(p.z - t.z) < HZ + 0.3;
+console.assert(bulletHits({ x: 1, y: 5, z: 0 }, { x: 0, y: 5, z: 0 }) && !bulletHits({ x: 0, y: 7, z: 0 }, { x: 0, y: 5, z: 0 }), 'bullet hits taxi box');
+function addBullet(x, y, z, dx, dz, mine, by) {
+  const m = new THREE.Mesh(bulletGeo, bulletMat); m.position.set(x, y, z); scene.add(m);
+  bullets.push({ m, dir: new THREE.Vector3(dx, 0, dz).normalize(), t: SHOT_LIFE, mine, by });
+}
+// turn dir (unit vector) toward the nearest target in the cone; targets outside the cone or range are ignored
+const toT = new THREE.Vector3();
+function steer(dir, p, targets, dt) {
+  let best = null, bestD = HOMING_RANGE;
+  for (const t of targets) {
+    const d = toT.subVectors(t, p).length();
+    if (d > 0 && d < bestD && toT.dot(dir) / d > HOMING_CONE) { best = t; bestD = d; }
+  }
+  if (best) dir.lerp(toT.subVectors(best, p).normalize(), Math.min(1, HOMING_TURN * dt)).normalize();
+  return dir;
+}
+{
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), o = V(0, 0, 0);
+  console.assert(steer(V(1, 0, 0), o, [V(20, 0, 5)], 0.1).z > 0, 'bullet turns toward a taxi in front');
+  console.assert(steer(V(1, 0, 0), o, [V(-20, 0, 5)], 0.1).z === 0, 'bullet ignores a taxi behind it');
+  console.assert(steer(V(1, 0, 0), o, [V(10, 0, 20)], 0.1).z === 0, 'bullet ignores a taxi far to the side');
+}
+function updateBullets(dt) {
+  for (const b of [...bullets]) {
+    const p = b.m.position, targets = [];
+    for (const [id, o] of others) if (id !== b.by && o.visible && !o.userData.s.ghost) targets.push(o.position);
+    if (!b.mine && taxi.visible && !ghost) targets.push(pos); // another player's bullet can home in on me
+    p.addScaledVector(steer(b.dir, p, targets, dt), SHOT_SPEED * dt);
+    let gone = (b.t -= dt) <= 0 || solids.some(s => inBox(p, s));
+    if (!gone && b.mine) for (const [id, o] of others) {
+      const s = o.userData.s;
+      if (!o.visible || s.ghost || !bulletHits(p, o.position)) continue;
+      gone = true;
+      if (s.shield) say('Blocked by a shield!');
+      else send({ t: 'hit', id: +id }); // the server answers 'kill' if the hit counts
+      break;
+    }
+    if (gone) { scene.remove(b.m); bullets.splice(bullets.indexOf(b), 1); }
+  }
+}
+function shoot() {
+  if (!taxi.visible) return;
+  if (money < SHOT_PRICE) return say(`A shot costs $${SHOT_PRICE}. Deliver a guest first.`);
+  if (shotCd > 0) return say(`Gun ready in ${Math.ceil(shotCd)}s`);
+  money -= SHOT_PRICE; shotCd = SHOT_COOLDOWN; sfx.shot();
+  const a = taxi.rotation.y, dx = -Math.sin(a), dz = -Math.cos(a); // taxi front = its local -z
+  const x = pos.x + dx * 2.5, z = pos.z + dz * 2.5;
+  addBullet(x, pos.y, z, dx, dz, true);
+  send({ t: 'shot', x, y: pos.y, z, dx, dz });
+}
+function shield() {
+  if (!taxi.visible) return;
+  if (shieldCd > 0) return say(`Shield ready in ${Math.ceil(shieldCd)}s`);
+  shieldT = SHIELD_TIME; shieldCd = SHIELD_COOLDOWN; sfx.shield();
 }
 
 // vertical speed gauge: top = rising fast, bottom = falling fast; green band = safe landing fall speed
@@ -561,7 +763,10 @@ function hud() {
     (passenger ? `Passenger → <b style="color:${hex(passenger.dest.color)}">${passenger.dest.name}</b> · fare now $${fareFor(passenger.from, passenger.dest, passenger.time)} (${passenger.time.toFixed(0)}s)<br>`
                : 'No passenger — land next to a waiting guest<br>') +
     `<span style="color:${ok ? '#6f6' : '#f66'}">Fall ${Math.max(0, -vy).toFixed(1)} · Side ${h.toFixed(1)} ${ok ? '(safe to land)' : '(too fast!)'}</span>` +
-    (landed ? `<br>Landed on ${landed.name}` : '');
+    (landed ? `<br>Landed on ${landed.name}` : '') +
+    `<br>Gun (E): ${shotCd > 0 ? Math.ceil(shotCd) + 's' : money < SHOT_PRICE ? 'needs $' + SHOT_PRICE : 'ready ($' + SHOT_PRICE + ')'}` +
+    ` · Shield (F): ${shieldT > 0 ? '<span style="color:#6cf">ON ' + Math.ceil(shieldT) + 's</span>' : shieldCd > 0 ? Math.ceil(shieldCd) + 's' : 'ready'}` +
+    (ws ? `<br>Real world · ${others.size + 1} taxis${ghost ? ' · <span style="color:#9cf">ghost (cannot crash into taxis)</span>' : ''}` : '');
 }
 
 respawn();
@@ -570,11 +775,18 @@ const startEl = document.getElementById('start');
 startEl.addEventListener('click', e => {
   if (!e.target.dataset.vy) return;
   SAFE_VY = +e.target.dataset.vy; SAFE_H = +e.target.dataset.h;
+  if (startEl.querySelector('input[value=multi]').checked) connect();
   drawZones(); startEl.remove(); started = true;
 });
 startEl.querySelector('button').focus();
+// Real world has no levels: everyone flies on Easy, so only one Start button
+startEl.addEventListener('change', () => {
+  const multi = startEl.querySelector('input[value=multi]').checked;
+  for (const el of startEl.querySelectorAll('.level')) el.hidden = multi;
+  document.getElementById('easy').textContent = multi ? 'Start' : 'Easy';
+});
 renderer.setAnimationLoop(t => {
-  if (started) update(Math.min(0.05, (t - last) / 1000));
+  if (started) { const dt = Math.min(0.05, (t - last) / 1000); update(dt); netUpdate(dt); }
   last = t;
   camTarget.lerp(pos, 0.1); // smooth follow; the orbit itself reacts at once
   camera.position.set(

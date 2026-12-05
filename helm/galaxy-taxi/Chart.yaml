@@ -1,0 +1,6 @@
+apiVersion: v2
+name: galaxy-taxi
+description: Galaxy Taxi 3D browser game with a shared multiplayer world (one Go pod, no database)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
