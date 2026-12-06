@@ -2,9 +2,11 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Galaxy Taxi</title>
 <style>
-  body { margin: 0; overflow: hidden; background: #000; font-family: system-ui, sans-serif; user-select: none; }
+  body { margin: 0; overflow: hidden; background: #000; font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input { -webkit-user-select: text; user-select: text; } /* iOS: inputs that inherit none cannot be typed into */
   /* in-game HUD: the same night navy and cab yellow as the start screen; a taxi meter top left, instruments right, tools bottom */
   :root { --navy: #0b1026; --ink: #e8ecf8; --dim: #9aa6c8; --cab: #ffc72c; --line: #2a3460; --panel: rgba(16,22,52,0.86);
     --ok: #4cd964; --bad: #ff5a5a; --cond: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", sans-serif; }
@@ -43,7 +45,7 @@
   #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: var(--panel); border: 2px solid var(--cab); border-radius: 10px; color: var(--ink); font-size: 18px; text-align: center; }
   [hidden] { display: none !important; }
   /* start screen: night-city navy over the live scene, taxi yellow and the cab's checker band as the one loud thing */
-  #start { position: fixed; inset: 0; overflow-y: auto; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; user-select: text;
+  #start { position: fixed; inset: 0; overflow-y: auto; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; -webkit-user-select: text; user-select: text;
     background: linear-gradient(90deg, rgba(11,16,38,0.94) 0%, rgba(11,16,38,0.82) 55%, rgba(11,16,38,0.6) 100%); }
   #start .sheet { max-width: 1120px; margin: 0 auto; padding: 48px 32px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px 56px; align-items: start; }
   #start .col { display: grid; gap: 32px; }
@@ -99,6 +101,28 @@
     #start td { white-space: normal; }
     #start fieldset { grid-template-columns: 1fr; }
   }
+  /* touch screens: a stick (steer) bottom left, a boost button bottom right, tap the shoot/shield slots; desktop never sees these */
+  canvas { touch-action: none; }
+  #touch, .only-touch { display: none; }
+  @media (pointer: coarse) {
+    #touch { display: block; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .only-touch { display: grid; }
+    .no-touch { display: none; }
+    body:has(#start) #touch { visibility: hidden; }
+    #stick { position: fixed; left: 24px; bottom: 24px; width: 140px; height: 140px; border-radius: 50%; touch-action: none;
+      background: rgba(11,16,38,0.5); border: 2px solid var(--line); }
+    #knob { position: absolute; left: 35px; top: 35px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,199,44,0.6); pointer-events: none; }
+    #boost { position: fixed; right: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; touch-action: none;
+      border: 2px solid var(--cab); background: rgba(255,199,44,0.25); color: var(--ink); font: 700 22px var(--cond); }
+    #boost.on { background: var(--cab); color: #1a1400; }
+    #inst { top: 14px; transform: none; }
+    #gauge, #fuel { height: 110px; }
+    #net { right: auto; left: 50%; transform: translateX(-50%); }
+    #tools { bottom: 24px; }
+    .tool { pointer-events: auto; touch-action: none; min-width: 96px; }
+    .tool kbd { display: none; }
+  }
+  @media (pointer: coarse) and (orientation: portrait) { #tools { bottom: 180px; } }
   #top input, #top button { font-size: 18px; margin: 8px 4px 0; padding: 4px 10px; border-radius: 4px; }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
@@ -123,6 +147,7 @@
   <div class="tool" id="gunTool"><kbd>E</kbd><div>Shoot<small></small></div><i></i></div>
   <div class="tool" id="shieldTool"><kbd>F</kbd><div>Shield<small></small></div><i></i></div>
 </div>
+<div id="touch"><div id="stick"><div id="knob"></div></div><button id="boost">BOOST</button></div>
 <div id="start">
  <div class="sheet">
   <div class="col">
@@ -153,7 +178,13 @@
   <div class="col">
    <section aria-labelledby="hControls">
     <h2 id="hControls">Controls</h2>
-    <table>
+    <ul class="facts only-touch">
+     <li><b>Boost up</b>: hold the yellow button, bottom right.</li>
+     <li><b>Steer</b>: the stick, bottom left. Only while flying. Forward always flies away from you.</li>
+     <li><b>Look around</b>: drag on the city.</li>
+     <li><b>Shoot and Shield</b>: tap their slots at the bottom.</li>
+    </ul>
+    <table class="no-touch">
      <thead><tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr></thead>
      <tbody>
       <tr><th scope="row">Boost up</th><td><kbd>Space</kbd></td><td><kbd>A</kbd> or <kbd>RT</kbd></td></tr>
@@ -164,7 +195,7 @@
       <tr><th scope="row">Shield<small>5 s, once every 30 s</small></th><td><kbd>F</kbd></td><td><kbd>B</kbd> or <kbd>LB</kbd></td></tr>
      </tbody>
     </table>
-    <p class="note">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. On this screen, the D-pad or left stick moves and A picks. Sound starts with your first key press.</p>
+    <p class="note no-touch">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. On this screen, the D-pad or left stick moves and A picks. Sound starts with your first key press.</p>
    </section>
    <section aria-labelledby="hFare">
     <h2 id="hFare">How a fare works</h2>
@@ -245,22 +276,26 @@ addEventListener('resize', () => {
 
 // orbit camera around the taxi: drag to turn, wheel to zoom. Steering follows the camera direction.
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-let camYaw = 0, camPitch = Math.atan2(18, 28), camDist = Math.hypot(18, 28), dragging = false;
+let camYaw = 0, camPitch = Math.atan2(18, 28), camDist = Math.hypot(18, 28), dragging = false, dragId = 0, lastX = 0, lastY = 0;
 const camTarget = new THREE.Vector3();
 const cv = renderer.domElement;
 cv.style.cursor = 'grab';
 // mouse: pointer lock hides the cursor and keeps it in place while dragging; it comes back where it was
 cv.addEventListener('pointerdown', e => {
-  dragging = true; cv.style.cursor = 'grabbing';
+  if (dragging && e.pointerType !== 'mouse') return; // a second finger on the city does not take over
+  dragging = true; dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; cv.style.cursor = 'grabbing';
   if (e.pointerType === 'mouse') cv.requestPointerLock()?.catch?.(() => {}); // refused lock: plain drag still works
   else cv.setPointerCapture(e.pointerId);
 });
+cv.addEventListener('pointercancel', () => { dragging = false; });
 cv.addEventListener('pointerup', () => { dragging = false; cv.style.cursor = 'grab'; document.exitPointerLock(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) dragging = false; }); // Esc ends the lock
 cv.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  camYaw -= e.movementX * 0.005;
-  camPitch = clampN(camPitch + e.movementY * 0.005, 0.1, 1.45); // stay above the ground, not past straight down
+  if (!dragging || e.pointerId !== dragId) return;
+  const mouse = e.pointerType === 'mouse'; // pointer lock: clientX stands still, only movementX moves
+  camYaw -= (mouse ? e.movementX : e.clientX - lastX) * 0.005;
+  camPitch = clampN(camPitch + (mouse ? e.movementY : e.clientY - lastY) * 0.005, 0.1, 1.45);
+  lastX = e.clientX; lastY = e.clientY; // stay above the ground, not past straight down
 });
 cv.addEventListener('wheel', e => { e.preventDefault(); camDist = clampN(camDist * (e.deltaY > 0 ? 1.1 : 0.9), 10, 90); }, { passive: false });
 
@@ -521,6 +556,7 @@ function startAudio() {
 }
 addEventListener('keydown', startAudio);
 addEventListener('pointerdown', startAudio);
+addEventListener('touchend', startAudio);
 
 function tone(type, f0, f1, dur, vol, delay = 0) {
   if (!ac) return;
@@ -581,6 +617,44 @@ function readPad(dt) {
   if (now[1] && !pad.was[1]) shield();
   pad.was = now;
 }
+// touch screens: the stick steers like the left gamepad stick, BOOST is held like Space
+const touch = { x: 0, z: 0, up: false };
+const stick = document.getElementById('stick'), knob = document.getElementById('knob'), boostEl = document.getElementById('boost');
+function stickMove(e) {
+  const r = stick.getBoundingClientRect(), R = r.width / 2;
+  let dx = (e.clientX - r.left - R) / R, dz = (e.clientY - r.top - R) / R;
+  const l = Math.hypot(dx, dz); if (l > 1) { dx /= l; dz /= l; }
+  touch.x = dead(dx); touch.z = dead(dz);
+  knob.style.transform = `translate(${dx * R / 2}px, ${dz * R / 2}px)`;
+}
+const stickEnd = () => { touch.x = touch.z = 0; knob.style.transform = ''; };
+stick.addEventListener('pointerdown', e => { stick.setPointerCapture(e.pointerId); stickMove(e); });
+stick.addEventListener('pointermove', e => { if (stick.hasPointerCapture(e.pointerId)) stickMove(e); });
+const boostSet = on => () => { touch.up = on; boostEl.classList.toggle('on', on); };
+boostEl.addEventListener('pointerdown', e => { boostEl.setPointerCapture(e.pointerId); boostSet(true)(); });
+for (const t of ['pointerup', 'pointercancel']) { stick.addEventListener(t, stickEnd); boostEl.addEventListener(t, boostSet(false)); }
+boostEl.addEventListener('contextmenu', e => e.preventDefault()); // long press must not open a menu
+// touch screens: the camera turns slowly to look from the taxi toward where to go next (the guest, or the drop-off pad)
+const coarse = matchMedia('(pointer: coarse)'), CAM_TURN = 0.3; // rad/s at most: ~10s for a half turn, so it never pulls focus
+const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)); // shortest turn from b to a
+const yawToward = (dx, dz) => Math.atan2(-dx, -dz); // camera behind the taxi, looking along (dx, dz)
+console.assert(Math.abs(angleDiff(0.1, 2 * Math.PI - 0.1) - 0.2) < 1e-9, 'shortest turn across 0');
+console.assert(Math.abs(Math.sin(yawToward(1, 0)) + 1) < 1e-9, 'target at +x: camera sits at -x');
+let camHandT = 0; // seconds since the player last turned the camera by hand
+function autoCam(dt) {
+  camHandT = dragging ? 0 : camHandT + dt;
+  if (!coarse.matches || camHandT < 3) return; // the player's own look wins for 3s
+  const t = passenger ? passenger.dest : pads.find(p => p.guest);
+  if (!t) return;
+  const dx = t.x - pos.x, dz = t.z - pos.z;
+  if (Math.hypot(dx, dz) < 12) return; // close by, the direction swings fast: hold still
+  camYaw += clampN(angleDiff(yawToward(dx, dz), camYaw) * 0.8 * dt, -CAM_TURN * dt, CAM_TURN * dt);
+}
+// iOS starts a text selection on a long press (e.g. holding the stick); only the start screen and the name form may select
+document.addEventListener('selectstart', e => {
+  const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+  if (!el?.closest('#start, #top')) e.preventDefault();
+});
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
 
@@ -710,6 +784,7 @@ function collide(prevBottom) {
 
 function update(dt) {
   readPad(dt);
+  autoCam(dt);
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
@@ -736,7 +811,7 @@ function update(dt) {
     g.rotation.y = Math.atan2(dx, dz);
   }
 
-  const up = (!!keys.Space || pad.up) && fuel > 0 && crashT <= 0;
+  const up = (!!keys.Space || pad.up || touch.up) && fuel > 0 && crashT <= 0;
   if (thrustGain) thrustGain.gain.setTargetAtTime(up ? 0.35 : 0, ac.currentTime, 0.05);
   if (!alive()) return wreck(dt);
 
@@ -761,8 +836,8 @@ function update(dt) {
   }
 
   vel.y += ((up ? BOOST : 0) - GRAVITY) * dt;
-  const ix = clampN((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0) + pad.x, -1, 1);
-  const iz = clampN((keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0) + pad.z, -1, 1);
+  const ix = clampN((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0) + pad.x + touch.x, -1, 1);
+  const iz = clampN((keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0) + pad.z + touch.z, -1, 1);
   // keys are relative to the camera: "up" always flies away from the viewer
   const c = Math.cos(camYaw), s = Math.sin(camYaw);
   const wx = ix * c + iz * s, wz = -ix * s + iz * c;
@@ -975,6 +1050,7 @@ function tool(el, text, ready, on, left) {
 }
 const landingEl = document.getElementById('landing'), netEl = document.getElementById('net');
 const gunTool = document.getElementById('gunTool'), shieldTool = document.getElementById('shieldTool');
+gunTool.addEventListener('pointerdown', shoot); shieldTool.addEventListener('pointerdown', shield); // touch screens tap the slots
 
 respawn();
 let last = performance.now(), started = false;
@@ -986,7 +1062,7 @@ startEl.addEventListener('click', e => {
   if (startEl.querySelector('input[value=multi]').checked) connect();
   drawZones(); startEl.remove(); started = true;
 });
-startEl.querySelector('button').focus();
+startEl.querySelector('button').focus({ preventScroll: true }); // a small screen must open at the top
 // Real world has no levels: everyone flies on Easy, so only one Start button
 startEl.addEventListener('change', () => {
   const multi = startEl.querySelector('input[value=multi]').checked;
