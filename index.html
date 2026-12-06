@@ -42,6 +42,7 @@
   .tool.on { border-color: #6cf; }
   .tool.on small { color: #6cf; }
   .tool.on i { background: #6cf; }
+  #camTool { pointer-events: auto; cursor: pointer; }
   #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: var(--panel); border: 2px solid var(--cab); border-radius: 10px; color: var(--ink); font-size: 18px; text-align: center; }
   [hidden] { display: none !important; }
   /* start screen: night-city navy over the live scene, taxi yellow and the cab's checker band as the one loud thing */
@@ -146,6 +147,7 @@
 <div id="tools" class="hudbox">
   <div class="tool" id="gunTool"><kbd>E</kbd><div>Shoot<small></small></div><i></i></div>
   <div class="tool" id="shieldTool"><kbd>F</kbd><div>Shield<small></small></div><i></i></div>
+  <div class="tool no-touch" id="camTool" role="switch" title="Smart camera: turns behind the taxi while you fly"><kbd>C</kbd><div>Smart camera<small></small></div><i></i></div>
 </div>
 <div id="touch"><div id="stick"><div id="knob"></div></div><button id="boost">BOOST</button></div>
 <div id="start">
@@ -190,11 +192,13 @@
       <tr><th scope="row">Boost up</th><td><kbd>Space</kbd></td><td><kbd>A</kbd> or <kbd>RT</kbd></td></tr>
       <tr><th scope="row">Steer<small>Only while flying</small></th><td><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Left stick</td></tr>
       <tr><th scope="row">Look around</th><td>Drag the mouse</td><td>Right stick</td></tr>
+      <tr><th scope="row">Smart camera<small>On or off</small></th><td><kbd>C</kbd></td><td>&ndash;</td></tr>
       <tr><th scope="row">Zoom</th><td>Mouse wheel</td><td>&ndash;</td></tr>
       <tr><th scope="row">Shoot<small>$10, once every 15 s</small></th><td><kbd>E</kbd></td><td><kbd>X</kbd> or <kbd>RB</kbd></td></tr>
       <tr><th scope="row">Shield<small>5 s, once every 30 s</small></th><td><kbd>F</kbd></td><td><kbd>B</kbd> or <kbd>LB</kbd></td></tr>
      </tbody>
     </table>
+    <p class="note no-touch"><label><input type="checkbox" id="smartCam"> <b>Smart camera</b>: while you fly, the camera turns slowly behind the taxi. Dragging the mouse still works.</label></p>
     <p class="note no-touch">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. On this screen, the D-pad or left stick moves and A picks. Sound starts with your first key press.</p>
    </section>
    <section aria-labelledby="hFare">
@@ -592,11 +596,16 @@ const sfx = {
 
 const keys = {};
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return; // typing a name must not fly the taxi
+  if (e.target.type === 'text') return; // typing a name must not fly the taxi (radio inputs still count)
   keys[e.code] = true;
+  if (!started) { // start screen: cursor keys move the focus like the D-pad; Space and Enter pick as usual
+    if (e.code.startsWith('Arrow')) { e.preventDefault(); menuMove(e.code === 'ArrowDown' || e.code === 'ArrowRight' ? 1 : -1); }
+    return;
+  }
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (started && !e.repeat && e.code === 'KeyE') shoot();
   if (started && !e.repeat && e.code === 'KeyF') shield();
+  if (started && !e.repeat && e.code === 'KeyC') setSmartCam(!smartCam);
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 // gamepad (standard layout): left stick move, right stick look, A or RT thrust, X or RB shoot, B or LB shield
@@ -657,6 +666,23 @@ document.addEventListener('selectstart', e => {
 });
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
+
+// smart camera: swing the orbit behind the direction of flight; slow taxis (hovering) leave the camera alone
+let smartCam = localStorage.getItem('smartCam') === '1';
+function setSmartCam(on) {
+  smartCam = on; localStorage.setItem('smartCam', on ? '1' : '0');
+  if (started) say('Smart camera ' + (on ? 'on' : 'off'));
+}
+function chaseYaw(yaw, vx, vz, dt) {
+  const h = Math.hypot(vx, vz);
+  if (h < 2) return yaw;
+  const d = Math.atan2(-vx, -vz) - yaw; // camera sits at +(sin yaw, cos yaw) from the taxi, so behind = against the velocity
+  return yaw + Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 1.5 * Math.min(1, h / 8));
+}
+console.assert(Math.abs(Math.cos(chaseYaw(0, 0, 10, 1)) + 1) < 1e-9, 'flying toward the camera swings it round behind');
+console.assert(chaseYaw(0, 0, -10, 0.1) === 0, 'already behind: no change');
+console.assert(chaseYaw(0.3, 1, 0, 0.1) === 0.3, 'too slow: no change');
+console.assert(chaseYaw(0, -10, 0, 0.1) > 0, 'flying left swings the camera toward +yaw');
 
 function respawn(at = home) {
   landed = at; vel.set(0, 0, 0);
@@ -849,7 +875,8 @@ function update(dt) {
   prevPos.copy(pos);
   pos.addScaledVector(vel, dt);
   collide(prevBottom);
-  if (!alive()) pos.copy(prevPos); // crashed: go back to where it hit nothing, so the wreck does not fall inside a wall
+  if (!alive()) pos.copy(prevPos);
+  if (smartCam && !dragging) camYaw = chaseYaw(camYaw, vel.x, vel.z, dt); // crashed: go back to where it hit nothing, so the wreck does not fall inside a wall
 }
 
 // --- "Real world" mode: the Go server (main.go) relays every taxi and decides taxi-taxi crashes ---
@@ -1039,6 +1066,8 @@ function hud() {
     shotCd <= 0 && money >= SHOT_PRICE, false, shotCd / SHOT_COOLDOWN);
   tool(shieldTool, shieldT > 0 ? `On, ${Math.ceil(shieldT)} s` : shieldCd > 0 ? Math.ceil(shieldCd) + ' s' : 'Ready',
     shieldCd <= 0, shieldT > 0, shieldT > 0 ? shieldT / SHIELD_TIME : shieldCd / SHIELD_COOLDOWN);
+  tool(camTool, smartCam ? 'On' : 'Off', false, smartCam, 0);
+  camTool.setAttribute('aria-checked', smartCam);
   netEl.hidden = !ws;
   if (ws) netEl.innerHTML = `Real world, ${others.size + 1} taxis` + (ghost ? '<div class="ghost">Ghost: taxis pass through you</div>' : '');
 }
@@ -1050,6 +1079,8 @@ function tool(el, text, ready, on, left) {
 }
 const landingEl = document.getElementById('landing'), netEl = document.getElementById('net');
 const gunTool = document.getElementById('gunTool'), shieldTool = document.getElementById('shieldTool');
+const camTool = document.getElementById('camTool');
+camTool.addEventListener('click', () => setSmartCam(!smartCam));
 gunTool.addEventListener('pointerdown', shoot); shieldTool.addEventListener('pointerdown', shield); // touch screens tap the slots
 
 respawn();
@@ -1062,6 +1093,9 @@ startEl.addEventListener('click', e => {
   if (startEl.querySelector('input[value=multi]').checked) connect();
   drawZones(); startEl.remove(); started = true;
 });
+const smartBox = document.getElementById('smartCam');
+smartBox.checked = smartCam;
+smartBox.addEventListener('change', () => setSmartCam(smartBox.checked));
 startEl.querySelector('button').focus({ preventScroll: true }); // a small screen must open at the top
 // Real world has no levels: everyone flies on Easy, so only one Start button
 startEl.addEventListener('change', () => {
@@ -1078,10 +1112,14 @@ function menuPad() {
   const now = [b(12) || b(14) || ax[0] < -0.5 || ax[1] < -0.5, b(13) || b(15) || ax[0] > 0.5 || ax[1] > 0.5, b(0)];
   const [up, down, pick] = now.map((v, i) => v && !menuWas[i]); // one step per press, not per frame
   menuWas = now;
+  if (up || down) menuMove(down ? 1 : -1);
+  const el = document.activeElement;
+  if (pick && startEl.contains(el)) { startAudio(); el.click(); pad.lock = started; }
+}
+function menuMove(step) {
   const items = [...startEl.querySelectorAll('input, button')].filter(e => !e.hidden);
   const i = items.indexOf(document.activeElement);
-  if (up || down) items[(i + (down ? 1 : -1) + items.length) % items.length].focus();
-  if (pick && i >= 0) { startAudio(); items[i].click(); pad.lock = started; }
+  items[(i + step + items.length) % items.length].focus();
 }
 renderer.setAnimationLoop(t => {
   if (!started) menuPad();
