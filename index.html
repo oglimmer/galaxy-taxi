@@ -21,6 +21,7 @@
   #hud .warn { margin-top: 6px; font-weight: 600; }
   #net { top: 14px; right: 14px; padding: 8px 14px; text-align: right; }
   #net .ghost { color: #9cf; }
+  #tip { top: 14px; left: 50%; transform: translateX(-50%); max-width: min(460px, 50vw); padding: 8px 14px; font-size: 15px; line-height: 1.35; border-color: var(--cab); }
   #msg { position: fixed; top: 34%; width: 100%; text-align: center; color: #fff; font: 700 52px/1.1 var(--cond); font-stretch: condensed; text-shadow: 0 2px 16px #000; pointer-events: none; }
   #inst { right: 14px; top: 50%; transform: translateY(-50%); padding: 12px 14px 10px; display: grid; grid-template-columns: auto auto; gap: 6px 14px; justify-items: center; }
   #inst .cap { color: var(--dim); font-size: 12px; }
@@ -82,7 +83,7 @@
   #start th, #start td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   #start td { white-space: nowrap; }
   /* the in-game HUD stays hidden until the start screen is gone */
-  body:has(#start) :is(.hudbox, #msg) { visibility: hidden; }
+  body:has(#start) :is(.hudbox, #msg, #tip) { visibility: hidden; }
   #start thead th { color: var(--dim); font-weight: 400; }
   #start tbody th { font-weight: 600; }
   #start th small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
@@ -132,6 +133,7 @@
 <div id="hud" class="hudbox"></div>
 <div id="net" class="hudbox" hidden></div>
 <div id="msg"></div>
+<div id="tip" class="hudbox" hidden></div>
 <div id="inst" class="hudbox">
   <span class="cap">Fuel</span><span class="cap">Climb</span>
   <div id="fuel" title="Fuel"><div id="fuelFill"></div></div>
@@ -171,6 +173,7 @@
      <button data-vy="6" data-h="4.5" class="level"><b>Medium</b><small>Land with care</small></button>
      <button data-vy="4" data-h="3" class="level"><b>Hard</b><small>Only soft landings</small></button>
     </div>
+    <p class="note"><label><input type="checkbox" id="tipsBox"> <b>Tips for beginners</b>: short help at the top of the screen until your first fare.</label></p>
    </section>
    <section aria-labelledby="scoresTitle" id="scoresBox" hidden>
     <h2 id="scoresTitle">High scores in Real world</h2>
@@ -211,6 +214,7 @@
     </ol>
     <h3>Good to know</h3>
     <ul class="facts">
+     <li><b>Land only on pads</b>: the colored pads on top of the towers, and your gray home pad. Roofs, trees, and the ground make you crash.</li>
      <li><b>Crash</b> into a building, the ground, or land too fast: you go back to your home pad and lose your guest.</li>
      <li><b>Fuel</b> burns while you boost. Land on Pad 1, the gas station, to refuel. A full tank costs $50. With an empty tank you get towed there.</li>
      <li><b>Guests</b> die if you fly into them.</li>
@@ -666,6 +670,14 @@ document.addEventListener('selectstart', e => {
 });
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
+// beginner tips: on until the first fare is paid, or until the player turns them off on the start screen
+let tips = localStorage.getItem('tips') !== '0';
+const tipEl = document.getElementById('tip'), BOOST_KEY = matchMedia('(pointer: coarse)').matches ? 'BOOST' : 'Space';
+function tipText() {
+  if (passenger) return 'Your guest wants to go to the pad under the light beam. Fly there and land slowly.';
+  if (landed) return `Hold ${BOOST_KEY} to fly up. A guest waits on one of the colored pads on the towers. Fly there.`;
+  return 'You can land only on a pad. Roofs, trees and the ground make you crash. Come down slowly: the label on the right must be green.';
+}
 
 // smart camera: swing the orbit behind the direction of flight; slow taxis (hovering) leave the camera alone
 let smartCam = localStorage.getItem('smartCam') === '1';
@@ -769,6 +781,7 @@ function onLanded(p) {
   if (passenger && passenger.dest === p) {
     const fare = fareFor(passenger.from, p, passenger.time);
     money += fare; passenger = null; beam.visible = false;
+    if (tips) { tips = false; localStorage.setItem('tips', '0'); } // first fare: the player knows the game now
     sfx.cash();
     say('+$' + fare);
     // guest steps out of the taxi's side door and walks a few steps away (stays on the pad)
@@ -796,12 +809,13 @@ function collide(prevBottom) {
     const hit = Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 &&
                 pos.y - HY < b.top && pos.y + HY > b.bottom;
     if (!hit) continue;
-    if (b.pad && prevBottom >= b.top - 0.01 && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
+    const onTop = prevBottom >= b.top - 0.01;
+    if (b.pad && onTop && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
       landed = b.pad; vel.set(0, 0, 0); pos.y = b.top + HY;
       sfx.land();
       return onLanded(landed);
     }
-    return crash();
+    return crash(onTop && !b.pad ? 'Not a pad!' : undefined);
   }
   // world edges: soft walls
   for (const k of ['x', 'z']) if (Math.abs(pos[k]) > 90) { pos[k] = Math.sign(pos[k]) * 90; vel[k] = 0; }
@@ -1060,8 +1074,14 @@ function hud() {
                  `<div class="fare">Fare now <b>$${fareFor(passenger.from, passenger.dest, passenger.time)}</b>, ${passenger.time.toFixed(0)} s</div>`
                : '<div class="job fare">Pick up a waiting guest</div>') +
     (warn ? `<div class="warn" style="color:${warn[1]}">${warn[0]}</div>` : '');
-  landingEl.textContent = ok ? 'Safe to land' : -vy > SAFE_VY ? 'Falling too fast' : 'Moving too fast';
-  landingEl.classList.toggle('bad', !ok);
+  // highest thing under the taxi: landing works only if it is a pad
+  const below = solids.filter(b => Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 && b.top <= pos.y - HY + 0.01)
+    .reduce((a, b) => (!a || b.top > a.top ? b : a), null);
+  const padBelow = landed || below?.pad;
+  landingEl.textContent = !padBelow ? 'No pad below' : ok ? 'Safe to land' : -vy > SAFE_VY ? 'Falling too fast' : 'Moving too fast';
+  landingEl.classList.toggle('bad', !ok || !padBelow);
+  tipEl.hidden = !tips || crashT > 0;
+  if (tips) tipEl.textContent = tipText();
   tool(gunTool, shotCd > 0 ? Math.ceil(shotCd) + ' s' : money < SHOT_PRICE ? `Needs $${SHOT_PRICE}` : `Ready, $${SHOT_PRICE}`,
     shotCd <= 0 && money >= SHOT_PRICE, false, shotCd / SHOT_COOLDOWN);
   tool(shieldTool, shieldT > 0 ? `On, ${Math.ceil(shieldT)} s` : shieldCd > 0 ? Math.ceil(shieldCd) + ' s' : 'Ready',
@@ -1093,6 +1113,9 @@ startEl.addEventListener('click', e => {
   if (startEl.querySelector('input[value=multi]').checked) connect();
   drawZones(); startEl.remove(); started = true;
 });
+const tipsBox = document.getElementById('tipsBox');
+tipsBox.checked = tips;
+tipsBox.addEventListener('change', () => { tips = tipsBox.checked; localStorage.setItem('tips', tips ? '1' : '0'); });
 const smartBox = document.getElementById('smartCam');
 smartBox.checked = smartCam;
 smartBox.addEventListener('change', () => setSmartCam(smartBox.checked));
