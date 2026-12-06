@@ -65,7 +65,7 @@
   <input id="topName" maxlength="16" autocomplete="nickname">
   <button type="submit">Quit and save</button>
 </form>
-<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · E: shoot ($10, every 15s) · F: shield (5s, every 30s) · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
+<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · E: shoot ($10, every 15s) · F: shield (5s, every 30s) · Gamepad: left stick move, right stick look, A/RT boost, X/RB shoot, B/LB shield · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -435,6 +435,22 @@ addEventListener('keydown', e => {
   if (started && !e.repeat && e.code === 'KeyF') shield();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
+// gamepad (standard layout): left stick move, right stick look, A or RT thrust, X or RB shoot, B or LB shield
+const pad = { x: 0, z: 0, up: false, was: [] };
+const dead = v => Math.abs(v) < 0.15 ? 0 : v; // sticks never rest at exactly 0
+console.assert(dead(0.1) === 0 && dead(-0.5) === -0.5, 'stick dead zone');
+function readPad(dt) {
+  const gp = [...navigator.getGamepads()].find(g => g);
+  if (!gp) return void (pad.x = pad.z = 0, pad.up = false);
+  const b = i => !!gp.buttons[i]?.pressed, ax = i => dead(gp.axes[i] ?? 0);
+  pad.x = ax(0); pad.z = ax(1); pad.up = b(0) || b(7);
+  camYaw -= ax(2) * 2.5 * dt;
+  camPitch = clampN(camPitch + ax(3) * 1.5 * dt, 0.1, 1.45);
+  const now = [b(2) || b(5), b(1) || b(4)]; // only a new press counts, like !e.repeat on keys
+  if (now[0] && !pad.was[0]) shoot();
+  if (now[1] && !pad.was[1]) shield();
+  pad.was = now;
+}
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
 const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
 
@@ -563,6 +579,7 @@ function collide(prevBottom) {
 }
 
 function update(dt) {
+  readPad(dt);
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
@@ -589,7 +606,7 @@ function update(dt) {
     g.rotation.y = Math.atan2(dx, dz);
   }
 
-  const up = !!keys.Space && fuel > 0 && crashT <= 0;
+  const up = (!!keys.Space || pad.up) && fuel > 0 && crashT <= 0;
   if (thrustGain) thrustGain.gain.setTargetAtTime(up ? 0.35 : 0, ac.currentTime, 0.05);
   if (!alive()) return wreck(dt);
 
@@ -614,8 +631,8 @@ function update(dt) {
   }
 
   vel.y += ((up ? BOOST : 0) - GRAVITY) * dt;
-  const ix = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
-  const iz = (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
+  const ix = clampN((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0) + pad.x, -1, 1);
+  const iz = clampN((keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0) + pad.z, -1, 1);
   // keys are relative to the camera: "up" always flies away from the viewer
   const c = Math.cos(camYaw), s = Math.sin(camYaw);
   const wx = ix * c + iz * s, wz = -ix * s + iz * c;
