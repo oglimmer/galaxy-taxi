@@ -62,7 +62,7 @@
   #start legend { color: var(--dim); margin-bottom: 8px; padding: 0; }
   #start .mode { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 14px; align-content: start; cursor: pointer; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); }
   #start .mode:has(input:checked) { border-color: var(--cab); }
-  #start .mode:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+  #start .mode:has(input:focus) { outline: 3px solid #fff; outline-offset: 2px; }
   #start .mode input { accent-color: var(--cab); margin: 4px 0 0; }
   #start .mode b { font-size: 17px; }
   #start .mode span { grid-column: 2; color: var(--dim); font-size: 14px; }
@@ -72,9 +72,9 @@
     background: var(--panel); border: 2px solid var(--line); border-radius: 6px; }
   #start .levels button b { font-size: 20px; }
   #start .levels button small { color: var(--dim); font-size: 13px; }
-  #start .levels button:hover, #start .levels button:focus-visible { background: var(--cab); border-color: var(--cab); color: #1a1400; outline: none; }
-  #start .levels button:hover small, #start .levels button:focus-visible small { color: #4a3a00; }
-  #start .levels button:focus-visible { box-shadow: 0 0 0 3px var(--navy), 0 0 0 6px #fff; }
+  #start .levels button:hover, #start .levels button:focus { background: var(--cab); border-color: var(--cab); color: #1a1400; outline: none; }
+  #start .levels button:hover small, #start .levels button:focus small { color: #4a3a00; }
+  #start .levels button:focus { box-shadow: 0 0 0 3px var(--navy), 0 0 0 6px #fff; }
   #start table { width: 100%; border-collapse: collapse; }
   #start th, #start td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   #start td { white-space: nowrap; }
@@ -164,7 +164,7 @@
       <tr><th scope="row">Shield<small>5 s, once every 30 s</small></th><td><kbd>F</kbd></td><td><kbd>B</kbd> or <kbd>LB</kbd></td></tr>
      </tbody>
     </table>
-    <p class="note">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. Sound starts with your first key press.</p>
+    <p class="note">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. On this screen, the D-pad or left stick moves and A picks. Sound starts with your first key press.</p>
    </section>
    <section aria-labelledby="hFare">
     <h2 id="hFare">How a fare works</h2>
@@ -571,7 +571,9 @@ function readPad(dt) {
   const gp = [...navigator.getGamepads()].find(g => g);
   if (!gp) return void (pad.x = pad.z = 0, pad.up = false);
   const b = i => !!gp.buttons[i]?.pressed, ax = i => dead(gp.axes[i] ?? 0);
-  pad.x = ax(0); pad.z = ax(1); pad.up = b(0) || b(7);
+  if (ac?.state !== 'running' && gp.buttons.some(x => x.pressed)) startAudio(); // sound otherwise starts only on a key or click
+  pad.x = ax(0); pad.z = ax(1); pad.up = (b(0) || b(7)) && !pad.lock;
+  if (!b(0)) pad.lock = false; // the A press that started the game must not boost
   camYaw -= ax(2) * 2.5 * dt;
   camPitch = clampN(camPitch + ax(3) * 1.5 * dt, 0.1, 1.45);
   const now = [b(2) || b(5), b(1) || b(4)]; // only a new press counts, like !e.repeat on keys
@@ -991,7 +993,22 @@ startEl.addEventListener('change', () => {
   for (const el of startEl.querySelectorAll('.level')) el.hidden = multi;
   document.querySelector('#easy b').textContent = multi ? 'Start' : 'Easy';
 });
+// gamepad on the start screen: D-pad or left stick moves the focus, A picks
+let menuWas = [];
+function menuPad() {
+  const gp = [...navigator.getGamepads()].find(g => g);
+  if (!gp) return;
+  const b = i => !!gp.buttons[i]?.pressed, ax = gp.axes;
+  const now = [b(12) || b(14) || ax[0] < -0.5 || ax[1] < -0.5, b(13) || b(15) || ax[0] > 0.5 || ax[1] > 0.5, b(0)];
+  const [up, down, pick] = now.map((v, i) => v && !menuWas[i]); // one step per press, not per frame
+  menuWas = now;
+  const items = [...startEl.querySelectorAll('input, button')].filter(e => !e.hidden);
+  const i = items.indexOf(document.activeElement);
+  if (up || down) items[(i + (down ? 1 : -1) + items.length) % items.length].focus();
+  if (pick && i >= 0) { startAudio(); items[i].click(); pad.lock = started; }
+}
 renderer.setAnimationLoop(t => {
+  if (!started) menuPad();
   if (started) { const dt = Math.min(0.05, (t - last) / 1000); update(dt); netUpdate(dt); }
   last = t;
   camTarget.lerp(pos, 0.1); // smooth follow; the orbit itself reacts at once
