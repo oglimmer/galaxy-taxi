@@ -34,7 +34,7 @@ Real world needs the Go server (`main.go`). There is no database: the world is i
 
 - Each player has their own home pad (cyan, "HOME"). You start there, and you go back there after a crash. A home pad never has a guest. There are 8 home pads. With more than 8 players, players share them.
 - If you hit a building, a house or the ground, you crash. The game puts you back on your home pad, and you lose your passenger.
-- To land, come down slowly on a pad. The gauge on the right shows your vertical speed. Green means safe. If you move sideways too fast, you also crash. The text at the top left shows both speeds.
+- To land, come down slowly on a pad. The gauge on the right shows your vertical speed. Green means safe. If you move sideways too fast, you also crash. The label under the gauges tells you if you can land safely now.
 - Guests appear on the pads. A guest's color is the color of the pad they want to go to.
 - Land on a guest's pad, and the guest walks to the taxi. A light beam then shows the drop-off pad.
 - When you land there, you get paid. The fare is $15, plus a bonus for distance, minus $0.5 for every second of the ride. The lowest fare is $5. The text at the top left shows the fare now.

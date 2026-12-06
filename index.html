@@ -5,57 +5,186 @@
 <title>Galaxy Taxi</title>
 <style>
   body { margin: 0; overflow: hidden; background: #000; font-family: system-ui, sans-serif; user-select: none; }
-  #hud { position: fixed; top: 10px; left: 10px; color: #fff; font-size: 16px; line-height: 1.5; text-shadow: 0 0 4px #000; pointer-events: none; }
-  #msg { position: fixed; top: 38%; width: 100%; text-align: center; color: #fff; font-size: 44px; font-weight: bold; text-shadow: 0 0 10px #000; pointer-events: none; }
-  #gauge { position: fixed; right: 30px; top: 50%; transform: translateY(-50%); width: 26px; height: 260px; border: 2px solid #fff; border-radius: 4px; overflow: visible; pointer-events: none; }
-  #gauge .zone { position: absolute; left: 0; right: 0; }
-  #needle { position: absolute; left: -10px; right: -10px; height: 4px; margin-top: -2px; background: #fff; box-shadow: 0 0 4px #000; }
-  #gauge .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
-  #fuel { position: fixed; right: 80px; top: 50%; transform: translateY(-50%); width: 18px; height: 260px; border: 2px solid #fff; border-radius: 4px; pointer-events: none; }
-  #fuelFill { position: absolute; left: 0; right: 0; bottom: 0; }
-  #fuel .cap { position: absolute; left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 0 4px #000; white-space: nowrap; }
-  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0,0,0,0.6); color: #fff; font-size: 28px; }
-  #start button { font-size: 22px; padding: 10px 40px; min-width: 260px; cursor: pointer; border-radius: 6px; border: 2px solid #fff; background: #222; color: #fff; }
-  #start button:hover, #start button:focus { background: #ffcc00; color: #000; }
-  #start small { font-size: 14px; color: #ccc; }
-  #start label { font-size: 20px; margin: 0 10px; cursor: pointer; }
-  #scores { font-size: 14px; max-height: 30vh; overflow-y: auto; margin: 0; padding: 0 12px 0 40px; min-width: 260px; }
-  #scores li span { float: right; margin-left: 20px; color: #fc0; }
-  #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: rgba(0,0,0,0.85); border: 2px solid #fc0; border-radius: 8px; color: #fff; font-size: 18px; text-align: center; }
+  /* in-game HUD: the same night navy and cab yellow as the start screen; a taxi meter top left, instruments right, tools bottom */
+  :root { --navy: #0b1026; --ink: #e8ecf8; --dim: #9aa6c8; --cab: #ffc72c; --line: #2a3460; --panel: rgba(16,22,52,0.86);
+    --ok: #4cd964; --bad: #ff5a5a; --cond: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", sans-serif; }
+  .hudbox { position: fixed; pointer-events: none; color: var(--ink); font: 14px/1.4 system-ui, sans-serif;
+    background: rgba(11,16,38,0.72); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(4px); }
+  #hud { top: 14px; left: 14px; padding: 10px 16px 12px; min-width: 210px; }
+  #hud .money { font: 700 40px/1 var(--cond); font-stretch: condensed; color: var(--cab); font-variant-numeric: tabular-nums; }
+  #hud .job { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+  #hud .chip { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  #hud .fare { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #hud .fare b { color: var(--ink); }
+  #hud .warn { margin-top: 6px; font-weight: 600; }
+  #net { top: 14px; right: 14px; padding: 8px 14px; text-align: right; }
+  #net .ghost { color: #9cf; }
+  #msg { position: fixed; top: 34%; width: 100%; text-align: center; color: #fff; font: 700 52px/1.1 var(--cond); font-stretch: condensed; text-shadow: 0 2px 16px #000; pointer-events: none; }
+  #inst { right: 14px; top: 50%; transform: translateY(-50%); padding: 12px 14px 10px; display: grid; grid-template-columns: auto auto; gap: 6px 14px; justify-items: center; }
+  #inst .cap { color: var(--dim); font-size: 12px; }
+  #inst .val { font-size: 12px; font-variant-numeric: tabular-nums; }
+  #gauge, #fuel { position: relative; width: 18px; height: 220px; border-radius: 5px; background: rgba(255,255,255,0.06); box-shadow: inset 0 0 0 1px #3a4680; }
+  #gauge { overflow: visible; }
+  #gauge .zone { position: absolute; left: 0; right: 0; opacity: 0.85; }
+  #needle { position: absolute; left: -7px; right: -7px; height: 4px; margin-top: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px #000; }
+  #fuelFill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 5px; }
+  #landing { grid-column: 1 / -1; margin-top: 4px; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; color: #06210d; background: var(--ok); white-space: nowrap; }
+  #landing.bad { background: var(--bad); color: #2b0606; }
+  #tools { bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; }
+  .tool { position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 6px; border: 1px solid var(--line); min-width: 120px; }
+  .tool kbd { font: 600 13px/1.5 system-ui, sans-serif; padding: 0 7px; border-radius: 5px; background: #1c2550; border: 1px solid #3a4680; border-bottom-width: 3px; }
+  .tool small { display: block; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .tool i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--dim); }
+  .tool.ready { border-color: var(--cab); }
+  .tool.ready small { color: var(--cab); }
+  .tool.on { border-color: #6cf; }
+  .tool.on small { color: #6cf; }
+  .tool.on i { background: #6cf; }
+  #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: var(--panel); border: 2px solid var(--cab); border-radius: 10px; color: var(--ink); font-size: 18px; text-align: center; }
+  [hidden] { display: none !important; }
+  /* start screen: night-city navy over the live scene, taxi yellow and the cab's checker band as the one loud thing */
+  #start { position: fixed; inset: 0; overflow-y: auto; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; user-select: text;
+    background: linear-gradient(90deg, rgba(11,16,38,0.94) 0%, rgba(11,16,38,0.82) 55%, rgba(11,16,38,0.6) 100%); }
+  #start .sheet { max-width: 1120px; margin: 0 auto; padding: 48px 32px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px 56px; align-items: start; }
+  #start .col { display: grid; gap: 32px; }
+  #start h1, #start h2, #start h3 { font-family: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", sans-serif; font-stretch: condensed; margin: 0; }
+  #start h2 { font-size: 24px; font-weight: 700; color: var(--cab); margin-bottom: 12px; }
+  #start h3 { font-size: 19px; font-weight: 600; margin: 20px 0 8px; }
+  #start p, #start ul, #start ol { margin: 0; max-width: 62ch; }
+  /* the rooftop sign of a cab: a lit box sitting on the checker band */
+  #start .sign { display: inline-block; font-size: clamp(44px, 7vw, 76px); font-weight: 800; line-height: 1; letter-spacing: 0.01em;
+    color: #1a1400; background: var(--cab); padding: 14px 28px 10px; border-radius: 18px 18px 0 0;
+    box-shadow: 0 0 40px rgba(255,199,44,0.45), inset 0 -4px 0 rgba(0,0,0,0.12); }
+  #start .checker { height: 22px; margin-bottom: 20px; border-radius: 0 0 4px 4px;
+    background: repeating-conic-gradient(#111 0 25%, var(--cab) 0 50%) 0 0 / 22px 22px; }
+  #start .pitch { font-size: 18px; color: var(--ink); }
+  #start fieldset { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #start legend { color: var(--dim); margin-bottom: 8px; padding: 0; }
+  #start .mode { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 14px; align-content: start; cursor: pointer; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); }
+  #start .mode:has(input:checked) { border-color: var(--cab); }
+  #start .mode:has(input:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+  #start .mode input { accent-color: var(--cab); margin: 4px 0 0; }
+  #start .mode b { font-size: 17px; }
+  #start .mode span { grid-column: 2; color: var(--dim); font-size: 14px; }
+  #start .hint { color: var(--dim); margin-bottom: 10px; }
+  #start .levels { display: flex; flex-wrap: wrap; gap: 10px; }
+  #start .levels button { flex: 1 1 140px; display: grid; gap: 2px; text-align: left; padding: 12px 16px; cursor: pointer; font: inherit; color: var(--ink);
+    background: var(--panel); border: 2px solid var(--line); border-radius: 6px; }
+  #start .levels button b { font-size: 20px; }
+  #start .levels button small { color: var(--dim); font-size: 13px; }
+  #start .levels button:hover, #start .levels button:focus-visible { background: var(--cab); border-color: var(--cab); color: #1a1400; outline: none; }
+  #start .levels button:hover small, #start .levels button:focus-visible small { color: #4a3a00; }
+  #start .levels button:focus-visible { box-shadow: 0 0 0 3px var(--navy), 0 0 0 6px #fff; }
+  #start table { width: 100%; border-collapse: collapse; }
+  #start th, #start td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #start td { white-space: nowrap; }
+  /* the in-game HUD stays hidden until the start screen is gone */
+  body:has(#start) :is(.hudbox, #msg) { visibility: hidden; }
+  #start thead th { color: var(--dim); font-weight: 400; }
+  #start tbody th { font-weight: 600; }
+  #start th small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+  #start kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px 2px 0; text-align: center; font: 600 13px/1.5 system-ui, sans-serif;
+    color: var(--ink); background: #1c2550; border: 1px solid #3a4680; border-bottom-width: 3px; border-radius: 5px; }
+  #start .note { color: var(--dim); font-size: 14px; margin-top: 12px; }
+  #start .steps { padding-left: 1.4em; display: grid; gap: 8px; }
+  #start .steps li::marker { color: var(--cab); font-weight: 700; }
+  #start .facts { padding-left: 1.1em; display: grid; gap: 6px; }
+  #start .facts b { color: #fff; }
+  #scores { margin: 0; padding: 0 0 0 1.6em; max-height: 34vh; overflow-y: auto; max-width: 420px; }
+  #scores li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  #scores li::marker { color: var(--dim); }
+  #scores li span { float: right; margin-left: 20px; color: var(--cab); font-variant-numeric: tabular-nums; }
+  @media (max-width: 860px) {
+    #start .sheet { grid-template-columns: minmax(0, 1fr); padding: 28px 18px; gap: 32px; }
+    #start td { white-space: normal; }
+    #start fieldset { grid-template-columns: 1fr; }
+  }
   #top input, #top button { font-size: 18px; margin: 8px 4px 0; padding: 4px 10px; border-radius: 4px; }
-  #help { position: fixed; bottom: 10px; left: 10px; color: #ccc; font-size: 13px; text-shadow: 0 0 4px #000; }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 </head>
 <body>
-<div id="hud"></div>
+<div id="hud" class="hudbox"></div>
+<div id="net" class="hudbox" hidden></div>
 <div id="msg"></div>
-<div id="gauge" title="Vertical speed">
-  <div class="zone" id="zUp" style="background:#3a4a6a"></div>
-  <div class="zone" id="zSafe" style="background:#2e9e3e"></div>
-  <div class="zone" id="zDanger" style="background:#b33"></div>
-  <div id="needle"></div>
-  <span class="cap" style="top:-20px">UP</span>
-  <span class="cap" id="gaugeVal" style="bottom:-20px"></span>
+<div id="inst" class="hudbox">
+  <span class="cap">Fuel</span><span class="cap">Climb</span>
+  <div id="fuel" title="Fuel"><div id="fuelFill"></div></div>
+  <div id="gauge" title="Vertical speed: green is a safe landing">
+    <div class="zone" id="zUp" style="background:#3a4a6a"></div>
+    <div class="zone" id="zSafe" style="background:#2e9e3e"></div>
+    <div class="zone" id="zDanger" style="background:#b33"></div>
+    <div id="needle"></div>
+  </div>
+  <span class="val" id="fuelVal"></span><span class="val" id="gaugeVal"></span>
+  <span id="landing"></span>
 </div>
-<div id="fuel" title="Fuel">
-  <div id="fuelFill"></div>
-  <span class="cap" style="top:-20px">FUEL</span>
-  <span class="cap" id="fuelVal" style="bottom:-20px"></span>
+<div id="tools" class="hudbox">
+  <div class="tool" id="gunTool"><kbd>E</kbd><div>Shoot<small></small></div><i></i></div>
+  <div class="tool" id="shieldTool"><kbd>F</kbd><div>Shield<small></small></div><i></i></div>
 </div>
 <div id="start">
-  <b>Galaxy Taxi</b>
-  <div>
-    <label><input type="radio" name="mode" value="solo" checked> Practice (alone)</label>
-    <label><input type="radio" name="mode" value="multi"> Real world (with others)</label>
+ <div class="sheet">
+  <div class="col">
+   <header>
+    <h1 class="sign">Galaxy Taxi</h1>
+    <div class="checker" aria-hidden="true"></div>
+    <p class="pitch">Fly a taxi over a city at night. Pick up guests on one landing pad, fly them to another, and get paid. Come down too hard and you crash.</p>
+   </header>
+   <section aria-labelledby="hStart">
+    <h2 id="hStart">Start a game</h2>
+    <fieldset>
+     <legend>Mode</legend>
+     <label class="mode"><input type="radio" name="mode" value="solo" checked><b>Practice</b><span>Fly alone. You pick how hard a landing your taxi survives.</span></label>
+     <label class="mode"><input type="radio" name="mode" value="multi"><b>Real world</b><span>Share the city with other players. Always Easy. Shoot, shield, and get into the high scores.</span></label>
+    </fieldset>
+    <p class="hint level">Pick a difficulty to start.</p>
+    <div class="levels">
+     <button data-vy="8" data-h="6" id="easy"><b>Easy</b><small class="level">Survives rough landings</small></button>
+     <button data-vy="6" data-h="4.5" class="level"><b>Medium</b><small>Land with care</small></button>
+     <button data-vy="4" data-h="3" class="level"><b>Hard</b><small>Only soft landings</small></button>
+    </div>
+   </section>
+   <section aria-labelledby="scoresTitle" id="scoresBox" hidden>
+    <h2 id="scoresTitle">High scores in Real world</h2>
+    <ol id="scores"></ol>
+   </section>
   </div>
-  <b class="level">Choose difficulty</b>
-  <button data-vy="8" data-h="6" id="easy">Easy</button>
-  <button data-vy="6" data-h="4.5" class="level">Medium</button>
-  <button data-vy="4" data-h="3" class="level">Hard</button>
-  <b id="scoresTitle" hidden>High scores (Real world)</b>
-  <ol id="scores" hidden></ol>
-  <small>Difficulty = how hard a landing the taxi can take · Real world is always Easy: other taxis fly too, and you crash if you hit one</small>
+  <div class="col">
+   <section aria-labelledby="hControls">
+    <h2 id="hControls">Controls</h2>
+    <table>
+     <thead><tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr></thead>
+     <tbody>
+      <tr><th scope="row">Boost up</th><td><kbd>Space</kbd></td><td><kbd>A</kbd> or <kbd>RT</kbd></td></tr>
+      <tr><th scope="row">Steer<small>Only while flying</small></th><td><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Left stick</td></tr>
+      <tr><th scope="row">Look around</th><td>Drag the mouse</td><td>Right stick</td></tr>
+      <tr><th scope="row">Zoom</th><td>Mouse wheel</td><td>&ndash;</td></tr>
+      <tr><th scope="row">Shoot<small>$10, once every 15 s</small></th><td><kbd>E</kbd></td><td><kbd>X</kbd> or <kbd>RB</kbd></td></tr>
+      <tr><th scope="row">Shield<small>5 s, once every 30 s</small></th><td><kbd>F</kbd></td><td><kbd>B</kbd> or <kbd>LB</kbd></td></tr>
+     </tbody>
+    </table>
+    <p class="note">Steering follows the camera: forward always flies away from you. A gamepad shows up after you press one of its buttons. Sound starts with your first key press.</p>
+   </section>
+   <section aria-labelledby="hFare">
+    <h2 id="hFare">How a fare works</h2>
+    <ol class="steps">
+     <li>A guest waits on a pad. Their color is the color of the pad they want to go to.</li>
+     <li>Land slowly on their pad. The gauge on the right must be green. The guest walks to your taxi.</li>
+     <li>Fly to the pad under the light beam and land there.</li>
+     <li>Get paid: $15 plus a bonus for distance, minus $0.50 for every second of the ride.</li>
+    </ol>
+    <h3>Good to know</h3>
+    <ul class="facts">
+     <li><b>Crash</b> into a building, the ground, or land too fast: you go back to your home pad and lose your guest.</li>
+     <li><b>Fuel</b> burns while you boost. Land on Pad 1, the gas station, to refuel. A full tank costs $50. With an empty tank you get towed there.</li>
+     <li><b>Guests</b> die if you fly into them.</li>
+     <li><b>Other taxis</b> in Real world: if two touch, both crash. A shot that hits a taxi pays you $100. Your shield stops shots and taxi hits, not walls.</li>
+     <li><b>High scores</b>: after a crash with enough money, you can quit and save your money as a high score, or keep flying.</li>
+    </ul>
+   </section>
+  </div>
+ </div>
 </div>
 <form id="top" hidden>
   <b id="topText"></b><br>
@@ -65,7 +194,6 @@
   <input id="topName" maxlength="16" autocomplete="nickname">
   <button type="submit">Quit and save</button>
 </form>
-<div id="help">Space: boost up · Arrows / WASD: steer (only while flying) · Mouse drag: look around · Wheel: zoom · Land slowly on a pad · E: shoot ($10, every 15s) · F: shield (5s, every 30s) · Gamepad: left stick move, right stick look, A/RT boost, X/RB shoot, B/LB shield · Pad 1 = gas station (refuel costs money) · Guest color = where they want to go</div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -738,7 +866,7 @@ fetch('api/highscores').then(r => r.json()).then(list => {
     li.textContent = e.name; span.textContent = '$' + e.score; // textContent: names are never HTML
     li.append(span); ol.append(li);
   }
-  ol.hidden = document.getElementById('scoresTitle').hidden = false;
+  document.getElementById('scoresBox').hidden = false;
 }).catch(() => {}); // no server (index.html opened as a file): no list
 
 // --- gun (E) and shield (F) ---
@@ -815,32 +943,44 @@ function hud() {
   const h = Math.hypot(vel.x, vel.z), vy = vel.y;
   const ok = touchdown(vy, h) === 'land';
   needle.style.top = gaugeY(vy) + '%';
-  needle.style.background = -vy > SAFE_VY ? '#ff0' : '#fff';
+  needle.style.background = ok ? '#fff' : '#ff0';
   gaugeVal.textContent = (vy >= 0 ? '+' : '') + vy.toFixed(1);
   const f = fuel / FUEL_MAX;
   fuelFill.style.height = f * 100 + '%';
   fuelFill.style.background = f > 0.25 ? '#2e9e3e' : f > 0.1 ? '#d9a400' : '#d33';
   fuelVal.textContent = Math.round(f * 100) + '%';
   const atGas = landed === GAS && fuel < FUEL_MAX;
-  hudEl.innerHTML =
-    `<b>$${Math.floor(money)}</b>` +
-    (atGas ? (money > 0 ? ' · <span style="color:#fc0">Refueling…</span>' : ' · <span style="color:#f66">No money for fuel</span>') : '') +
-    (fuel <= 0 ? ' · <span style="color:#f66">OUT OF FUEL</span>' : '') + '<br>' +
-    (passenger ? `Passenger → <b style="color:${hex(passenger.dest.color)}">${passenger.dest.name}</b> · fare now $${fareFor(passenger.from, passenger.dest, passenger.time)} (${passenger.time.toFixed(0)}s)<br>`
-               : 'No passenger — land next to a waiting guest<br>') +
-    `<span style="color:${ok ? '#6f6' : '#f66'}">Fall ${Math.max(0, -vy).toFixed(1)} · Side ${h.toFixed(1)} ${ok ? '(safe to land)' : '(too fast!)'}</span>` +
-    (landed ? `<br>Landed on ${landed.name}` : '') +
-    `<br>Gun (E): ${shotCd > 0 ? Math.ceil(shotCd) + 's' : money < SHOT_PRICE ? 'needs $' + SHOT_PRICE : 'ready ($' + SHOT_PRICE + ')'}` +
-    ` · Shield (F): ${shieldT > 0 ? '<span style="color:#6cf">ON ' + Math.ceil(shieldT) + 's</span>' : shieldCd > 0 ? Math.ceil(shieldCd) + 's' : 'ready'}` +
-    (ws ? `<br>Real world · ${others.size + 1} taxis${ghost ? ' · <span style="color:#9cf">ghost (cannot crash into taxis)</span>' : ''}` : '');
+  const warn = fuel <= 0 ? ['Out of fuel', 'var(--bad)'] : atGas ? (money > 0 ? ['Refueling', 'var(--cab)'] : ['No money for fuel', 'var(--bad)']) : null;
+  hudEl.innerHTML = `<div class="money">$${Math.floor(money)}</div>` +
+    (passenger ? `<div class="job"><span class="chip" style="background:${hex(passenger.dest.color)}"></span>To ${passenger.dest.name}</div>` +
+                 `<div class="fare">Fare now <b>$${fareFor(passenger.from, passenger.dest, passenger.time)}</b>, ${passenger.time.toFixed(0)} s</div>`
+               : '<div class="job fare">Pick up a waiting guest</div>') +
+    (warn ? `<div class="warn" style="color:${warn[1]}">${warn[0]}</div>` : '');
+  landingEl.textContent = ok ? 'Safe to land' : -vy > SAFE_VY ? 'Falling too fast' : 'Moving too fast';
+  landingEl.classList.toggle('bad', !ok);
+  tool(gunTool, shotCd > 0 ? Math.ceil(shotCd) + ' s' : money < SHOT_PRICE ? `Needs $${SHOT_PRICE}` : `Ready, $${SHOT_PRICE}`,
+    shotCd <= 0 && money >= SHOT_PRICE, false, shotCd / SHOT_COOLDOWN);
+  tool(shieldTool, shieldT > 0 ? `On, ${Math.ceil(shieldT)} s` : shieldCd > 0 ? Math.ceil(shieldCd) + ' s' : 'Ready',
+    shieldCd <= 0, shieldT > 0, shieldT > 0 ? shieldT / SHIELD_TIME : shieldCd / SHIELD_COOLDOWN);
+  netEl.hidden = !ws;
+  if (ws) netEl.innerHTML = `Real world, ${others.size + 1} taxis` + (ghost ? '<div class="ghost">Ghost: taxis pass through you</div>' : '');
 }
+// a tool slot: status text, yellow when ready, blue while on, bar = time left
+function tool(el, text, ready, on, left) {
+  el.querySelector('small').textContent = text;
+  el.classList.toggle('ready', ready && !on); el.classList.toggle('on', on);
+  el.querySelector('i').style.width = Math.max(0, left) * 100 + '%';
+}
+const landingEl = document.getElementById('landing'), netEl = document.getElementById('net');
+const gunTool = document.getElementById('gunTool'), shieldTool = document.getElementById('shieldTool');
 
 respawn();
 let last = performance.now(), started = false;
 const startEl = document.getElementById('start');
 startEl.addEventListener('click', e => {
-  if (!e.target.dataset.vy) return;
-  SAFE_VY = +e.target.dataset.vy; SAFE_H = +e.target.dataset.h;
+  const b = e.target.closest('[data-vy]');
+  if (!b) return;
+  SAFE_VY = +b.dataset.vy; SAFE_H = +b.dataset.h;
   if (startEl.querySelector('input[value=multi]').checked) connect();
   drawZones(); startEl.remove(); started = true;
 });
@@ -849,7 +989,7 @@ startEl.querySelector('button').focus();
 startEl.addEventListener('change', () => {
   const multi = startEl.querySelector('input[value=multi]').checked;
   for (const el of startEl.querySelectorAll('.level')) el.hidden = multi;
-  document.getElementById('easy').textContent = multi ? 'Start' : 'Easy';
+  document.querySelector('#easy b').textContent = multi ? 'Start' : 'Easy';
 });
 renderer.setAnimationLoop(t => {
   if (started) { const dt = Math.min(0.05, (t - last) / 1000); update(dt); netUpdate(dt); }
