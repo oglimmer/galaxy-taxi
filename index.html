@@ -771,6 +771,7 @@ console.assert(chaseYaw(0, -10, 0, 0.1) > 0, 'flying left swings the camera towa
 
 function respawn(at = home) {
   landed = at; vel.set(0, 0, 0);
+  if (at === home) home.slab.material.color.setHex(0x00e5ff);
   fuel = Math.max(fuel, EMERGENCY_FUEL);
   pos.set(landed.x, landed.h + HY + 0.2, landed.z);
   taxi.rotation.x = taxi.rotation.z = 0; fire.visible = false;
@@ -1016,7 +1017,7 @@ function update(dt) {
 
   flame.visible = up;
   if (up) fuel = Math.max(0, fuel - FUEL_BURN * dt);
-  if (landed && up) landed = null;
+  if (landed && up) { if (landed === home) home.slab.material.color.setHex(0x777777); landed = null; } // home goes gray until the next respawn
   // a guest dies only when the taxi flies into them; one already next to the taxi (e.g. at take-off) is safe until apart
   for (const g of people) {
     const hit = !g.userData.dead && hitsGuest(pos, g.position.x, g.userData.y, g.position.z);
