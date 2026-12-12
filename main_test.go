@@ -163,3 +163,17 @@ func TestWeather(t *testing.T) {
 		t.Fatal("storm is over after 30 s")
 	}
 }
+
+func TestUsePad(t *testing.T) {
+	p := &player{out: make(chan any, 4)}
+	w := &world{players: map[int]*player{1: p}, pads: [4]int{0, 1, 2, 3}}
+	next := []int{2, 3, 7} // 2 and 3 are taken: the pad must skip them
+	w.usePad(1, func(int) int { s := next[0]; next = next[1:]; return s })
+	if w.pads != [4]int{0, 7, 2, 3} {
+		t.Fatalf("only pad 3 moves, to a free roof: %v", w.pads)
+	}
+	if m := (<-p.out).(map[string]any); m["t"] != "pads" {
+		t.Fatal("all players hear about it")
+	}
+	w.usePad(9, nil) // bad pad number: nothing happens
+}

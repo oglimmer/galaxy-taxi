@@ -249,7 +249,7 @@
     </ol>
     <h3>Good to know</h3>
     <ul class="facts">
-     <li><b>Land only on pads</b>: the colored pads on top of the towers, and your gray home pad. Roofs, trees, and the ground make you crash.</li>
+     <li><b>Land only on pads</b>: the colored pads on the roofs, and your gray home pad. When a guest gets in or out at pad 2 to 5, that pad moves to another roof. Roofs, trees, and the ground make you crash.</li>
      <li><b>Crash</b> into a building, the ground, or land too fast: you go back to your home pad and lose your guest.</li>
      <li><b>Fuel</b> burns while you boost. Land on Pad 1, the gas station, to refuel. A full tank costs $50. With an empty tank you get towed there.</li>
      <li><b>Guests</b> die if you fly into them.</li>
@@ -350,6 +350,8 @@ sun.position.set(2, 100, 1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, near: 1, far: 150 });
+// the shadow camera looks almost straight down; with the default up (y) its square turns ~60° and misses the city's corners
+sun.shadow.camera.up.set(0, 0, 1);
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.05;
 scene.add(sun);
@@ -408,7 +410,7 @@ function addBox(x, z, w, d, bottom, top, color, extra) {
     const roof = new THREE.MeshStandardMaterial({ color });
     m.material = [m.material, m.material, roof, roof, m.material, m.material];
   }
-  const b = { x, z, w, d, bottom, top }; solids.push(b); return b;
+  const b = { x, z, w, d, bottom, top, lit: extra === lit }; solids.push(b); return b;
 }
 
 // 5 platforms: tower + colored pad on top
@@ -420,9 +422,9 @@ const pads = [
   { x: 35, z: 25, h: 18, color: 0xcc55ff },
 ].map((p, i) => {
   const box = addBox(p.x, p.z, 9, 9, 0, p.h, 0x555a66);
-  box.pad = { ...p, name: 'Pad ' + (i + 1), guest: null };
-  mesh(new THREE.BoxGeometry(9.2, 0.2, 9.2), p.color, p.x, p.h + 0.1, p.z);
-  label(String(i + 1), hex(p.color)).position.set(p.x, p.h + 7, p.z);
+  box.pad = { ...p, w: 9, d: 9, box, name: 'Pad ' + (i + 1), guest: null,
+    slab: mesh(new THREE.BoxGeometry(9.2, 0.2, 9.2), p.color, p.x, p.h + 0.1, p.z), label: label(String(i + 1), hex(p.color)) };
+  box.pad.label.position.set(p.x, p.h + 7, p.z);
   return box.pad;
 });
 
@@ -471,7 +473,7 @@ const BLOCK = 20, LOT = 16, S = 2048 / 200; // S = canvas pixels per world unit
 const blocks = [];
 for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
   const r = rnd();
-  blocks.push({ x: -90 + i * BLOCK, z: -90 + j * BLOCK, type: r < 0.25 ? 'park' : r < 0.45 ? 'plaza' : 'lot', pond: rnd() < 0.4 });
+  blocks.push({ x: -90 + i * BLOCK, z: -90 + j * BLOCK, type: r < 0.25 ? 'park' : 'lot', pond: rnd() < 0.4 });
 }
 // free of solids (plus margin m)? keeps new houses and trees out of towers and pads
 const clear = (x, z, w, d, m) => !solids.some(b => Math.abs(x - b.x) < (w + b.w) / 2 + m && Math.abs(z - b.z) < (d + b.d) / 2 + m);
@@ -481,6 +483,35 @@ for (const b of blocks) if (b.type === 'lot') for (let k = 0; k < 3; k++) {
   const w = 4 + rnd() * 4, d = 4 + rnd() * 4, h = 2 + rnd() * 6;
   const x = b.x + (rnd() - 0.5) * (LOT - w), z = b.z + (rnd() - 0.5) * (LOT - d);
   if (clear(x, z, w, d, 2)) addBox(x, z, w, d, 0, h, pick([0x2d3340, 0x3b3442, 0x2f3d3a, 0x403a30]), lit);
+}
+
+// pads 2-5 sit on roofs. When a guest gets in or out at one, it moves to another roof.
+// Real world: the server picks the roofs for all players (spots = indexes into padSpots); Practice picks them here.
+const padSpots = solids.filter(b => (b.lit || pads.some(p => p.box === b && p !== GAS)) && b.w >= 5 && b.d >= 5);
+console.assert(padSpots.length === 52, 'padSpots must match padSpots in main.go');
+function movePad(p, b) {
+  if (p.box === b) return;
+  if (p.guest) { // a waiting guest goes away; a new one comes 2 s later
+    for (const w of [...walkers]) if (w.g === p.guest.mesh) walkers.splice(walkers.indexOf(w), 1);
+    removeGuest(p.guest.mesh); p.guest = null;
+  }
+  if (p.box.pad === p) delete p.box.pad; // another pad may have moved onto it already
+  b.pad = p;
+  Object.assign(p, { box: b, x: b.x, z: b.z, h: b.top, w: b.w, d: b.d });
+  p.slab.geometry.dispose(); p.slab.geometry = new THREE.BoxGeometry(b.w + 0.2, 0.2, b.d + 0.2);
+  p.slab.position.set(b.x, b.top + 0.1, b.z);
+  p.label.position.set(b.x, b.top + 7, b.z);
+  if (passenger?.dest === p) { // another player got there first
+    beam.position.set(p.x, p.h + 40, p.z);
+    say(`${p.name} moved! Follow the beam.`, 2);
+  }
+}
+const placePads = spots => spots.forEach((s, k) => movePad(pads[k + 1], padSpots[s]));
+const freeSpot = () => { const f = padSpots.filter(b => !b.pad); return f[Math.floor(Math.random() * f.length)]; };
+function usePad(p) {
+  if (p === GAS) return;
+  if (ws) send({ t: 'pad', pad: pads.indexOf(p) - 1 });
+  else movePad(p, freeSpot());
 }
 
 // trees in parks (not on the paths, not in the pond)
@@ -528,13 +559,6 @@ function drawGround() {
       g.fillStyle = '#23472a'; g.fillRect(i0, j0, I, I);
       g.fillStyle = '#6b6450'; g.fillRect(i0 + I / 2 - 5, j0, 10, I); g.fillRect(i0, j0 + I / 2 - 5, I, 10);
       if (b.pond) { g.fillStyle = '#1f4f7a'; g.beginPath(); g.ellipse(i0 + I * 0.27, j0 + I * 0.27, I * 0.17, I * 0.12, 0, 0, 7); g.fill(); }
-    } else if (b.type === 'plaza') {
-      g.fillStyle = '#5c5f68'; g.fillRect(i0, j0, I, I);
-      g.strokeStyle = '#4e5159'; g.lineWidth = 1;
-      for (let t = 0; t <= I; t += 16) {
-        g.beginPath(); g.moveTo(i0 + t, j0); g.lineTo(i0 + t, j0 + I); g.moveTo(i0, j0 + t); g.lineTo(i0 + I, j0 + t); g.stroke();
-      }
-      g.fillStyle = '#7fb6d6'; g.beginPath(); g.arc(i0 + I / 2, j0 + I / 2, 12, 0, 7); g.fill(); // fountain
     } else {
       g.fillStyle = '#26282f'; g.fillRect(i0, j0, I, I);
       g.strokeStyle = '#8a8c93'; g.lineWidth = 2; // parking spots
@@ -724,7 +748,7 @@ let tips = localStorage.getItem('tips') !== '0';
 const tipEl = document.getElementById('tip'), BOOST_KEY = matchMedia('(pointer: coarse)').matches ? 'BOOST' : 'Space';
 function tipText() {
   if (passenger) return 'Your guest wants to go to the pad under the light beam. Fly there and land slowly.';
-  if (landed) return `Hold ${BOOST_KEY} to fly up. A guest waits on one of the colored pads on the towers. Fly there.`;
+  if (landed) return `Hold ${BOOST_KEY} to fly up. A guest waits on one of the colored pads. Fly there.`;
   return 'You can land only on a pad. Roofs, trees and the ground make you crash. Come down slowly: the label on the right must be green.';
 }
 
@@ -788,7 +812,7 @@ function spawnGuest() {
   const from = free[Math.floor(Math.random() * free.length)];
   const others = pads.filter(p => p !== from);
   const dest = others[Math.floor(Math.random() * others.length)];
-  from.guest = { mesh: makeGuest(dest.color, from.x + 3, from.h, from.z + 3), dest };
+  from.guest = { mesh: makeGuest(dest.color, from.x + Math.min(3, from.w / 2 - 1), from.h, from.z + Math.min(3, from.d / 2 - 1)), dest };
   sfx.hail();
 }
 
@@ -834,15 +858,17 @@ function onLanded(p) {
     sfx.cash();
     say('+$' + fare + (fareMult() > 1 ? ' (storm 3x)' : ''));
     // guest steps out of the taxi's side door and walks a few steps away (stays on the pad)
-    const a = taxi.rotation.y, clamp = (v, c) => Math.max(c - 4, Math.min(c + 4, v));
+    const a = taxi.rotation.y, clamp = (v, c, half) => Math.max(c - half, Math.min(c + half, v));
     const g = makeGuest(p.color, pos.x + Math.cos(a) * 1.2, p.h, pos.z - Math.sin(a) * 1.2);
-    walkTo(g, clamp(pos.x + Math.cos(a) * 3.5, p.x), clamp(pos.z - Math.sin(a) * 3.5, p.z), 0,
+    walkTo(g, clamp(pos.x + Math.cos(a) * 3.5, p.x, p.w / 2 - 1), clamp(pos.z - Math.sin(a) * 3.5, p.z, p.d / 2 - 1), 0,
       () => setTimeout(() => removeGuest(g), 1200));
+    usePad(p);
   }
   if (!passenger && p.guest) {
     const guest = p.guest;
     walkTo(guest.mesh, pos.x, pos.z, 1.3, () => {
-      passenger = { dest: guest.dest, from: p, time: 0 };
+      passenger = { dest: guest.dest, from: { x: p.x, z: p.z, h: p.h }, time: 0 }; // a copy: the pad moves away now
+      usePad(p);
       removeGuest(guest.mesh); p.guest = null;
       beam.position.set(passenger.dest.x, passenger.dest.h + 40, passenger.dest.z);
       beam.material.color.setHex(passenger.dest.color); beam.visible = true;
@@ -867,7 +893,8 @@ function collide(prevBottom) {
     return crash(onTop && !b.pad ? 'Not a pad!' : undefined);
   }
   // world edges: soft walls
-  for (const k of ['x', 'z']) if (Math.abs(pos[k]) > 90) { pos[k] = Math.sign(pos[k]) * 90; vel[k] = 0; }
+  // 98: the edge houses (some hold pads) reach out to 97; the ground ends at 100
+  for (const k of ['x', 'z']) if (Math.abs(pos[k]) > 98) { pos[k] = Math.sign(pos[k]) * 98; vel[k] = 0; }
   if (pos.y > 60) { pos.y = 60; vel.y = Math.min(vel.y, 0); }
 }
 
@@ -885,6 +912,7 @@ function startStorm(ang, left) { // left < STORM_TIME when you join during a sto
 }
 // Practice (or a lost connection) has no server: roll the weather here, the same way as weather() in main.go
 let weatherT = 60;
+for (const p of pads.slice(1)) movePad(p, freeSpot()); // Practice; a Real world game gets the server's pads with "hello"
 function localWeather(dt) {
   if (ws || (weatherT -= dt) > 0) return;
   weatherT = 60;
@@ -1045,7 +1073,8 @@ function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'hello') { myId = m.id; setHome(m.home); respawn(); }
+    if (m.t === 'hello') { myId = m.id; setHome(m.home); placePads(m.pads); respawn(); }
+    else if (m.t === 'pads') placePads(m.spots);
     else if (m.t === 'crash' && alive()) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
     else if (m.t === 'saved') { money = 0; say(`$${m.score} saved to the high scores. You start again at $0.`, 3); }
     else if (m.t === 'nosave') say('Too late: your money is no longer enough for the high scores.', 3);

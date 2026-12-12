@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -61,6 +62,7 @@ type msg struct {
 	ID    int     `json:"id"`    // hit: the player the bullet hit
 	Money float64 `json:"money"` // state: the player's money now
 	Name  string  `json:"name"`  // name: the name for the high score
+	Pad   int     `json:"pad"`   // pad: the pad a guest got in or out at (0 = pad 2)
 }
 
 func touch(a, b State) bool {
@@ -97,6 +99,31 @@ type world struct {
 	players  map[int]*player
 	stormAt  time.Time // when the last storm started
 	stormAng float64   // its first wind direction
+	pads     [4]int    // the roof (index into padSpots in index.html) each of pads 2-5 sits on
+}
+
+// padSpots: roofs a pad can sit on; must match padSpots.length in index.html
+const padSpots = 52
+
+// freeSpot is a random roof no pad sits on.
+func freeSpot(pads [4]int, roll func(int) int) int {
+	for {
+		s := roll(padSpots)
+		if !slices.Contains(pads[:], s) {
+			return s
+		}
+	}
+}
+
+// usePad: a guest got in or out at pad k (0 = pad 2). That pad moves to another roof for all players.
+func (w *world) usePad(k int, roll func(int) int) {
+	if k < 0 || k >= len(w.pads) {
+		return
+	}
+	w.pads[k] = freeSpot(w.pads, roll)
+	for _, p := range w.players {
+		p.send(map[string]any{"t": "pads", "spots": w.pads})
+	}
 }
 
 // weather runs once a minute and is the same for all players:
@@ -182,6 +209,8 @@ func (w *world) handle(id int, p *player, m msg, now time.Time) {
 		w.board.add(&entry{Name: cleanName(m.Name), Score: p.money})
 		p.send(map[string]any{"t": "saved", "score": p.money})
 		p.money = 0
+	case "pad":
+		w.usePad(m.Pad, rand.IntN)
 	default: // state
 		if money := int(m.Money); money >= 0 && money < 1e9 {
 			p.money = money
@@ -230,8 +259,8 @@ func (w *world) serveWS(rw http.ResponseWriter, r *http.Request) {
 	w.next++
 	id := w.next
 	p.home = w.freeHome(id)
-	p.send(map[string]any{"t": "hello", "id": id, "home": p.home}) // queued before any world state
-	if m := w.stormMsg(time.Now()); m != nil {                     // join during a storm: you get it too
+	p.send(map[string]any{"t": "hello", "id": id, "home": p.home, "pads": w.pads}) // queued before any world state
+	if m := w.stormMsg(time.Now()); m != nil {                                     // join during a storm: you get it too
 		p.send(m)
 	}
 	w.players[id] = p
@@ -279,7 +308,10 @@ func main() {
 	if file == "" {
 		file = "highscores.json"
 	}
-	w := &world{players: map[int]*player{}, board: loadBoard(file)}
+	w := &world{players: map[int]*player{}, board: loadBoard(file), pads: [4]int{-1, -1, -1, -1}}
+	for k := range w.pads {
+		w.pads[k] = freeSpot(w.pads, rand.IntN)
+	}
 	go func() {
 		for range time.Tick(50 * time.Millisecond) {
 			w.tick()
