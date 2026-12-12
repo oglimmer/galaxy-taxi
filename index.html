@@ -21,8 +21,10 @@
   #hud .warn { margin-top: 6px; font-weight: 600; }
   #net { top: 14px; right: 14px; padding: 8px 14px; text-align: right; }
   #net .ghost { color: #9cf; }
+  #danger { position: fixed; inset: 0; pointer-events: none; animation: danger 0.5s steps(2) infinite; }
+  @keyframes danger { 0% { box-shadow: inset 0 0 40px 12px rgba(255,30,30,0.7); } 50% { box-shadow: inset 0 0 60px 20px rgba(255,110,40,0.45); } }
   #tip { top: 14px; left: 50%; transform: translateX(-50%); max-width: min(460px, 50vw); padding: 8px 14px; font-size: 15px; line-height: 1.35; border-color: var(--cab); }
-  #msg { position: fixed; top: 34%; width: 100%; text-align: center; color: #fff; font: 700 52px/1.1 var(--cond); font-stretch: condensed; text-shadow: 0 2px 16px #000; pointer-events: none; }
+  #msg { position: fixed; top: 34%; width: 100%; box-sizing: border-box; padding: 0 min(150px, 18vw); /* wrap before the gauges on the right */ text-align: center; color: #fff; font: 700 52px/1.1 var(--cond); font-stretch: condensed; text-shadow: 0 2px 16px #000; pointer-events: none; }
   #inst { right: 14px; top: 50%; transform: translateY(-50%); padding: 12px 14px 10px; display: grid; grid-template-columns: auto auto; gap: 6px 14px; justify-items: center; }
   #inst .cap { color: var(--dim); font-size: 12px; }
   #inst .val { font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -135,6 +137,7 @@
 <div id="net" class="hudbox" hidden></div>
 <div id="msg"></div>
 <div id="tip" class="hudbox" hidden></div>
+<div id="danger" hidden></div>
 <div id="inst" class="hudbox">
   <span class="cap">Fuel</span><span class="cap">Climb</span>
   <div id="fuel" title="Fuel"><div id="fuelFill"></div></div>
@@ -213,6 +216,7 @@
      <li>Fly to the pad under the light beam and land there.</li>
      <li>Get paid: $15 plus a bonus for distance, minus $0.50 for every second of the ride.</li>
      <li>Storms: sometimes a storm comes. Strong side winds push your taxi, and rain falls. Every fare you deliver in a storm pays 3x.</li>
+     <li>Bazooka man: when no storm comes, sometimes a man with a bazooka stands on the ground. The screen border flashes red. He has only one shot, and he can shoot from far away. Use your shield, or fly away from it.</li>
     </ol>
     <h3>Good to know</h3>
     <ul class="facts">
@@ -597,6 +601,7 @@ const sfx = {
   shield: () => tone('sine', 300, 1200, 0.4, 0.3),
   cash: () => [660, 880, 1320].forEach((f, i) => tone('square', f, f, 0.15, 0.15, i * 0.09)),
   hail: voice('hey-taxi'),
+  bazooka: voice('bazooka-man'), laugh: voice('laugh'), ohNo: voice('oh-no'),
   pad: [1, 2, 3, 4, 5].map(n => voice('pad' + n)), // "Pad N please", index = pad index
 };
 
@@ -838,7 +843,7 @@ function storm(dt) {
     if (stormT <= 0 && Math.random() < 0.5) {
       stormT = STORM_TIME; windAng = Math.random() * Math.PI * 2;
       say('STORM! Side winds and rain. Fares pay 3x!', 4);
-    }
+    } else if (stormT <= 0 && !terror && Math.random() < 0.5) spawnTerror();
   }
   if (stormT <= 0) { wind.set(0, 0, 0); rain.visible = false; return; }
   if ((stormT -= dt) <= 0) say('The storm is over.', 2);
@@ -858,10 +863,49 @@ function storm(dt) {
   rainGeo.attributes.position.needsUpdate = true;
 }
 
+// terrorist: when no storm comes, a 50% chance of a man with a bazooka on the ground near the taxi.
+// He fires one homing shot (like a taxi shot, but it climbs) from far away, then goes. Hit: he laughs. Miss or shield: "Oh no!"
+const TERROR_TIME = 30, TERROR_RANGE = 150, TERROR_AIM = 3; // AIM: seconds before he can shoot, so you hear him first
+let terror = null; // { g, t, wait, shot }
+const dangerEl = document.getElementById('danger');
+function spawnTerror() {
+  for (let i = 0; i < 30; i++) { // find a free spot on the ground 25-45 away from the taxi
+    const a = Math.random() * Math.PI * 2, r = 25 + Math.random() * 20, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
+    if (solids.some(b => Math.abs(x - b.x) < b.w / 2 + 1 && Math.abs(z - b.z) < b.d / 2 + 1)) continue;
+    const g = makeGuest(0xdd2222, x, 0, z); // red shirt: easy to see on the dark ground
+    people.delete(g); // not a guest: the taxi does not run him over
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.6), new THREE.MeshStandardMaterial({ color: 0x4a5a2a }));
+    tube.rotation.x = Math.PI / 2; tube.position.set(0.35, 0.7, 0); g.add(tube); // bazooka on his shoulder
+    terror = { g, t: TERROR_TIME, wait: TERROR_AIM, shot: false };
+    say('"I am the Bazooka man and you shall die!"', 3); sfx.bazooka();
+    return;
+  }
+}
+function terrorShotDone(hit) {
+  if (hit) sfx.laugh(); // the crash message already says it
+  else { say('Missed! The bazooka man: "Oh no!"', 2); sfx.ohNo(); }
+  const t = terror; terror = null; dangerEl.hidden = true;
+  if (t) setTimeout(() => removeGuest(t.g), 1500); // his only shot is gone: he leaves
+}
+function updateTerror(dt) {
+  if (!terror) return;
+  const g = terror.g;
+  g.rotation.y = Math.atan2(pos.x - g.position.x, pos.z - g.position.z); // he always looks at the taxi
+  dangerEl.hidden = false;
+  if (terror.shot) return; // wait until his shot hits or misses
+  if ((terror.t -= dt) <= 0) { removeGuest(g); terror = null; dangerEl.hidden = true; return; }
+  if ((terror.wait -= dt) > 0 || !alive() || ghost || g.position.distanceTo(pos) > TERROR_RANGE) return;
+  terror.shot = true;
+  const d = toT.subVectors(pos, g.position).normalize();
+  addBullet(g.position.x + d.x * 1.5, g.position.y + 0.8, g.position.z + d.z * 1.5, d.x, d.z, false, 'terror', d.y);
+  sfx.shot();
+}
+
 function update(dt) {
   readPad(dt);
   autoCam(dt);
   storm(dt);
+  updateTerror(dt);
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
@@ -1030,9 +1074,9 @@ const bullets = [], bulletGeo = new THREE.SphereGeometry(0.3, 8, 6), bulletMat =
 const inBox = (p, b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2 && p.y > b.bottom && p.y < b.top;
 const bulletHits = (p, t) => Math.abs(p.x - t.x) < HX + 0.3 && Math.abs(p.y - t.y) < HY + 0.3 && Math.abs(p.z - t.z) < HZ + 0.3;
 console.assert(bulletHits({ x: 1, y: 5, z: 0 }, { x: 0, y: 5, z: 0 }) && !bulletHits({ x: 0, y: 7, z: 0 }, { x: 0, y: 5, z: 0 }), 'bullet hits taxi box');
-function addBullet(x, y, z, dx, dz, mine, by) {
+function addBullet(x, y, z, dx, dz, mine, by, dy = 0) { // dy: only the terrorist shoots up
   const m = new THREE.Mesh(bulletGeo, bulletMat); m.position.set(x, y, z); scene.add(m);
-  bullets.push({ m, dir: new THREE.Vector3(dx, 0, dz).normalize(), t: SHOT_LIFE, mine, by });
+  bullets.push({ m, dir: new THREE.Vector3(dx, dy, dz).normalize(), t: by === 'terror' ? TERROR_RANGE / SHOT_SPEED + 1 : SHOT_LIFE, mine, by });
 }
 // turn dir (unit vector) toward the nearest target in the cone; targets outside the cone or range are ignored
 const toT = new THREE.Vector3();
@@ -1065,6 +1109,12 @@ function updateBullets(dt) {
       if (s.shield) say('Blocked by a shield!');
       else send({ t: 'hit', id: +id }); // the server answers 'kill' if the hit counts
       break;
+    }
+    if (b.by === 'terror') { // only this game checks the terrorist's shot against my taxi
+      const hit = !gone && alive() && !ghost && bulletHits(p, pos);
+      if (hit && shieldT > 0) { say('Blocked by a shield!'); terrorShotDone(false); gone = true; }
+      else if (hit) { crash('Hit by a bazooka! "Ha ha ha!"'); terrorShotDone(true); gone = true; }
+      else if (gone) terrorShotDone(false);
     }
     if (gone) { scene.remove(b.m); bullets.splice(bullets.indexOf(b), 1); }
   }
