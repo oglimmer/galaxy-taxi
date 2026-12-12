@@ -24,7 +24,7 @@ Real world needs the Go server (`main.go`). There is no database: the world is i
 ## Play
 
 - **Space**: boost up. Gravity always pulls the taxi down.
-- **Arrow keys / WASD**: steer. This works only while you fly. The keys follow the camera, so "up" always flies away from you.
+- **WASD**: steer. This works only while you fly. The keys follow the camera, so W always flies away from you.
 - **Mouse drag**: turn the camera around the taxi.
 - **Mouse wheel**: zoom.
 - **E**: shoot. A shot costs $10. You can shoot once every 15 seconds. The bullet flies ahead and turns a little toward a taxi in front of it (up to about 35° to the side, at most 70 units away). `HOMING_TURN` sets how fast it turns.

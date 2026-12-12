@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"log"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"sync"
@@ -33,6 +34,8 @@ const (
 	shieldTime     = 5 * time.Second
 	shieldCooldown = 30 * time.Second
 	slack          = time.Second // network delay
+	weatherEvery   = time.Minute
+	stormTime      = 30 * time.Second
 )
 
 type State struct {
@@ -88,10 +91,40 @@ func (p *player) send(m any) {
 }
 
 type world struct {
-	mu      sync.Mutex
-	board   *board
-	next    int
-	players map[int]*player
+	mu       sync.Mutex
+	board    *board
+	next     int
+	players  map[int]*player
+	stormAt  time.Time // when the last storm started
+	stormAng float64   // its first wind direction
+}
+
+// weather runs once a minute and is the same for all players:
+// a 50% chance of a storm; with no storm, a 50% chance of the bazooka man.
+func (w *world) weather(now time.Time, roll func() float64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var m map[string]any
+	if roll() < 0.5 {
+		w.stormAt, w.stormAng = now, roll()*2*math.Pi
+		m = w.stormMsg(now)
+	} else if roll() < 0.5 {
+		m = map[string]any{"t": "terror"}
+	} else {
+		return
+	}
+	for _, p := range w.players {
+		p.send(m)
+	}
+}
+
+// stormMsg is nil when no storm blows now.
+func (w *world) stormMsg(now time.Time) map[string]any {
+	left := stormTime - now.Sub(w.stormAt)
+	if left <= 0 {
+		return nil
+	}
+	return map[string]any{"t": "storm", "ang": w.stormAng, "left": left.Seconds()}
 }
 
 func (w *world) tick() {
@@ -198,6 +231,9 @@ func (w *world) serveWS(rw http.ResponseWriter, r *http.Request) {
 	id := w.next
 	p.home = w.freeHome(id)
 	p.send(map[string]any{"t": "hello", "id": id, "home": p.home}) // queued before any world state
+	if m := w.stormMsg(time.Now()); m != nil {                     // join during a storm: you get it too
+		p.send(m)
+	}
 	w.players[id] = p
 	w.mu.Unlock()
 	log.Printf("player %d joined", id)
@@ -247,6 +283,11 @@ func main() {
 	go func() {
 		for range time.Tick(50 * time.Millisecond) {
 			w.tick()
+		}
+	}()
+	go func() {
+		for now := range time.Tick(weatherEvery) {
+			w.weather(now, rand.Float64)
 		}
 	}()
 	http.HandleFunc("/ws", w.serveWS)

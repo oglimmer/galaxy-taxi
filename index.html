@@ -46,7 +46,31 @@
   .tool.on small { color: #6cf; }
   .tool.on i { background: #6cf; }
   #camTool { pointer-events: auto; cursor: pointer; }
-  #top { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); padding: 16px 24px; background: var(--panel); border: 2px solid var(--cab); border-radius: 10px; color: var(--ink); font-size: 18px; text-align: center; }
+  /* end-of-fare dialog: low on the screen, so the big game messages at 34% stay readable above it */
+  #top { position: fixed; bottom: 10%; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(400px, 92vw); max-height: 80vh; overflow-y: auto;
+    padding: 0 22px 20px; display: grid; gap: 10px; text-align: center; color: var(--ink); font: 15px/1.4 system-ui, sans-serif;
+    background: rgba(11,16,38,0.94); border: 2px solid var(--cab); border-radius: 12px; box-shadow: 0 0 40px rgba(255,199,44,0.3); backdrop-filter: blur(4px); }
+  #top[hidden] { display: none; }
+  #top .checker { height: 14px; margin: 0 -22px 4px; background: repeating-conic-gradient(#111 0 25%, var(--cab) 0 50%) 0 0 / 14px 14px; }
+  #top .hint { color: var(--dim); margin: 0; }
+  #top .money { font: 700 52px/1 var(--cond); font-stretch: condensed; color: var(--cab); font-variant-numeric: tabular-nums; }
+  #top button { font: 700 17px system-ui, sans-serif; padding: 10px 16px; cursor: pointer; border-radius: 6px; border: 2px solid var(--cab); }
+  #top .go { display: grid; gap: 2px; background: var(--cab); color: #1a1400; }
+  #top .go small { font-weight: 400; font-size: 13px; color: #4a3a00; }
+  #top .or { color: var(--dim); font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; }
+  #top label { color: var(--dim); font-size: 14px; }
+  #top .row { display: flex; gap: 8px; }
+  #top input { flex: 1; min-width: 0; font: 16px system-ui, sans-serif; padding: 9px 12px; color: var(--ink); background: #1c2550; border: 2px solid var(--line); border-radius: 6px; }
+  #top .save { background: transparent; color: var(--cab); }
+  #top button:focus-visible, #top input:focus { outline: 3px solid #fff; outline-offset: 2px; }
+  #top { scrollbar-width: thin; scrollbar-color: var(--cab) transparent; }
+  @media (max-height: 500px) { /* phone held sideways: keep the dialog short */
+    #top { bottom: 8px; gap: 6px; padding-bottom: 12px; font-size: 13px; }
+    #top .money { font-size: 34px; }
+    #top button { padding: 6px 12px; font-size: 15px; }
+    #top input { padding: 6px 10px; }
+    #top label { font-size: 12px; }
+  }
   [hidden] { display: none !important; }
   /* start screen: night-city navy over the live scene, taxi yellow and the cab's checker band as the one loud thing */
   #start { position: fixed; inset: 0; overflow-y: auto; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; -webkit-user-select: text; user-select: text;
@@ -92,12 +116,16 @@
   #start kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px 2px 0; text-align: center; font: 600 13px/1.5 system-ui, sans-serif;
     color: var(--ink); background: #1c2550; border: 1px solid #3a4680; border-bottom-width: 3px; border-radius: 5px; }
   #start .note { color: var(--dim); font-size: 14px; margin-top: 12px; }
+  #volBox { accent-color: var(--cab); vertical-align: middle; width: 160px; margin-left: 8px; }
   #start .steps { padding-left: 1.4em; display: grid; gap: 8px; }
   #start .steps li::marker { color: var(--cab); font-weight: 700; }
   #start .facts { padding-left: 1.1em; display: grid; gap: 6px; }
   #start .facts b { color: #fff; }
-  #scores { margin: 0; padding: 0 0 0 1.6em; max-height: 34vh; overflow-y: auto; max-width: 420px; }
-  #scores li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  #scores { margin: 0; padding: 6px 16px 6px 2.4em; max-height: 34vh; overflow-y: auto; max-width: 420px;
+    background: rgba(16,22,52,0.6); border: 1px solid var(--line); border-radius: 10px; }
+  #scores li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  #scores li:last-child { border-bottom: 0; }
+  #start, #scores { scrollbar-width: thin; scrollbar-color: var(--cab) transparent; } /* dark-theme scrollbars, not the white default */
   #scores li::marker { color: var(--dim); }
   #scores li span { float: right; margin-left: 20px; color: var(--cab); font-variant-numeric: tabular-nums; }
   @media (max-width: 860px) {
@@ -128,7 +156,6 @@
     .tool kbd { display: none; }
   }
   @media (pointer: coarse) and (orientation: portrait) { #tools { bottom: 180px; } }
-  #top input, #top button { font-size: 18px; margin: 8px 4px 0; padding: 4px 10px; border-radius: 4px; }
 </style>
 <script type="importmap">{ "imports": { "three": "/lib/three/build/three.module.js", "three/addons/": "/lib/three/examples/jsm/" } }</script>
 </head>
@@ -178,6 +205,7 @@
      <button data-vy="4" data-h="3" class="level"><b>Hard</b><small>Only soft landings</small></button>
     </div>
     <p class="note"><label><input type="checkbox" id="tipsBox"> <b>Tips for beginners</b>: short help at the top of the screen until your first fare.</label></p>
+    <p class="note"><label><b>Volume</b> <input type="range" id="volBox" min="0" max="100" step="5"></label></p>
    </section>
    <section aria-labelledby="scoresTitle" id="scoresBox" hidden>
     <h2 id="scoresTitle">High scores in Real world</h2>
@@ -197,9 +225,10 @@
      <thead><tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr></thead>
      <tbody>
       <tr><th scope="row">Boost up</th><td><kbd>Space</kbd></td><td><kbd>A</kbd> or <kbd>RT</kbd></td></tr>
-      <tr><th scope="row">Steer<small>Only while flying</small></th><td><kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Left stick</td></tr>
+      <tr><th scope="row">Steer<small>Only while flying</small></th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Left stick</td></tr>
       <tr><th scope="row">Look around</th><td>Drag the mouse</td><td>Right stick</td></tr>
       <tr><th scope="row">Smart camera<small>On or off</small></th><td><kbd>C</kbd></td><td>&ndash;</td></tr>
+      <tr><th scope="row">Volume<small>Down or up</small></th><td><kbd>-</kbd><kbd>+</kbd></td><td>&ndash;</td></tr>
       <tr><th scope="row">Zoom</th><td>Mouse wheel</td><td>&ndash;</td></tr>
       <tr><th scope="row">Shoot<small>$10, once every 15 s</small></th><td><kbd>E</kbd></td><td><kbd>X</kbd> or <kbd>RB</kbd></td></tr>
       <tr><th scope="row">Shield<small>5 s, once every 30 s</small></th><td><kbd>F</kbd></td><td><kbd>B</kbd> or <kbd>LB</kbd></td></tr>
@@ -232,12 +261,13 @@
  </div>
 </div>
 <form id="top" hidden>
-  <b id="topText"></b><br>
-  <button type="button" id="topSkip">Continue: keep my money</button><br>
-  <small>or quit: your money goes into the high scores, and you start again at $0</small><br>
-  <label for="topName">Your name:</label>
-  <input id="topName" maxlength="16" autocomplete="nickname">
-  <button type="submit">Quit and save</button>
+  <div class="checker"></div>
+  <p class="hint">Enough for the high scores!</p>
+  <b id="topText" class="money"></b>
+  <button type="button" id="topSkip" class="go">Continue<small>Keep my money and fly on</small></button>
+  <div class="or">or</div>
+  <label for="topName">Quit: your money goes into the high scores, and you start again at $0.</label>
+  <div class="row"><input id="topName" maxlength="16" autocomplete="nickname" placeholder="Your name"><button type="submit" class="save">Quit and save</button></div>
 </form>
 <script type="module">
 import * as THREE from 'three';
@@ -547,7 +577,7 @@ beam.castShadow = beam.receiveShadow = false;
 
 // --- state ---
 const pos = taxi.position, vel = new THREE.Vector3();
-let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0;
+let landed = null, passenger = null, money = 0, fuel = FUEL_MAX, crashT = 0, spawnT = 1, msgT = 0, msgHold = 0;
 let shotCd = 0, shieldT = 0, shieldCd = 0;
 let falling = false; // crashed taxi drops to the ground, then burns for crashT seconds
 const alive = () => crashT <= 0;
@@ -555,10 +585,17 @@ const prevPos = new THREE.Vector3();
 let ghostT = 0, ghost = false; // after a respawn you cannot crash into other taxis, so all can start on the same pad
 // --- sound: effects made with Web Audio; voice lines are recorded files in sounds/ ---
 // Browsers allow audio only after the first key press or click, so the engine starts then.
-let ac = null, noiseBuf = null, thrustGain = null;
+let ac = null, noiseBuf = null, thrustGain = null, out = null; // out: the volume knob all sounds go through
+let vol = +(localStorage.getItem('vol') ?? 0.8);
+function setVol(v) {
+  vol = Math.round(Math.min(1, Math.max(0, v)) * 20) / 20; localStorage.setItem('vol', vol);
+  if (out) out.gain.value = vol;
+  volBox.value = vol * 100;
+}
 function startAudio() {
   if (ac) return ac.resume();
   ac = new AudioContext();
+  out = ac.createGain(); out.gain.value = vol; out.connect(ac.destination);
   noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -566,7 +603,7 @@ function startAudio() {
   const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
   thrustGain = ac.createGain(); thrustGain.gain.value = 0;
-  src.connect(lp).connect(thrustGain).connect(ac.destination); src.start();
+  src.connect(lp).connect(thrustGain).connect(out); src.start();
 }
 addEventListener('keydown', startAudio);
 addEventListener('pointerdown', startAudio);
@@ -578,7 +615,7 @@ function tone(type, f0, f1, dur, vol, delay = 0) {
   o.type = type;
   o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+  o.connect(g).connect(out); o.start(t); o.stop(t + dur);
 }
 function noiseBurst(dur, vol, freq) {
   if (!ac) return;
@@ -586,12 +623,12 @@ function noiseBurst(dur, vol, freq) {
   s.buffer = noiseBuf; f.type = 'lowpass';
   f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(100, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f).connect(g).connect(ac.destination); s.start(t); s.stop(t + dur);
+  s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + dur);
 }
 // recorded voice lines in sounds/ (made with ElevenLabs)
 function voice(name) {
   const a = new Audio(`sounds/${name}.mp3`);
-  return () => { a.currentTime = 0; a.play().catch(() => {}); }; // no sound is better than a stuck game
+  return Object.assign(() => { a.currentTime = 0; a.volume = vol; a.play().catch(() => {}); }, { audio: a }); // no sound is better than a stuck game
 }
 const sfx = {
   land: () => { tone('sine', 140, 50, 0.25, 0.6); noiseBurst(0.12, 0.3, 1500); },
@@ -617,6 +654,7 @@ addEventListener('keydown', e => {
   if (started && !e.repeat && e.code === 'KeyE') shoot();
   if (started && !e.repeat && e.code === 'KeyF') shield();
   if (started && !e.repeat && e.code === 'KeyC') setSmartCam(!smartCam);
+  if (e.code === 'Minus' || e.code === 'Equal') { setVol(vol + (e.code === 'Minus' ? -0.1 : 0.1)); say(`Volume ${Math.round(vol * 100)}%`); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 // gamepad (standard layout): left stick move, right stick look, A or RT thrust, X or RB shoot, B or LB shield
@@ -676,7 +714,11 @@ document.addEventListener('selectstart', e => {
   if (!el?.closest('#start, #top')) e.preventDefault();
 });
 const msgEl = document.getElementById('msg'), hudEl = document.getElementById('hud');
-const say = (text, t = 1.5) => { msgEl.textContent = text; msgT = t; };
+// hold: an announcement that small messages ("+$10", "To ...!") may not replace before its time is up
+const say = (text, t = 1.5, hold = false) => {
+  if (msgHold > 0 && !hold) return;
+  msgEl.textContent = text; msgT = t; msgHold = hold ? t : 0;
+};
 // beginner tips: on until the first fare is paid, or until the player turns them off on the start screen
 let tips = localStorage.getItem('tips') !== '0';
 const tipEl = document.getElementById('tip'), BOOST_KEY = matchMedia('(pointer: coarse)').matches ? 'BOOST' : 'Space';
@@ -736,7 +778,7 @@ function wreck(dt) {
 function crash(why = 'CRASH!') {
   crashT = 1.5; falling = true; flame.visible = false; shieldT = 0; vel.set(0, Math.min(0, vel.y), 0); landed = null; // landed = null also stops a guest walking to the taxi
   sfx.crash();
-  say(passenger ? why + ' Passenger lost.' : why, 2);
+  say(passenger ? why + ' Passenger lost.' : why, 2, true);
   passenger = null; beam.visible = false;
   if (ws) checkTop(); // only after a crash: the box takes the keys, so never while flying
 }
@@ -829,22 +871,28 @@ function collide(prevBottom) {
   if (pos.y > 60) { pos.y = 60; vel.y = Math.min(vel.y, 0); }
 }
 
-// storm: every minute a 50% chance. Side wind (a sideways pull that turns and gusts) and rain; fares pay 3x.
-const STORM_EVERY = 60, STORM_TIME = 30, WIND_MAX = 7; // wind stays below STEER, so you can always fight it
-let stormT = 0, stormCheckT = STORM_EVERY, windAng = 0, stormClock = 0;
+// storm: the server starts it for all players at once (see weather in main.go). Side wind (a sideways pull that turns and gusts) and rain; fares pay 3x.
+const STORM_TIME = 30, WIND_MAX = 7; // wind stays below STEER, so you can always fight it
+let stormT = 0, windAng = 0, stormClock = 0;
 const wind = new THREE.Vector3(), fareMult = () => stormT > 0 ? 3 : 1;
 const RAIN_N = 3000, RAIN_BOX = 60, rainPos = new Float32Array(RAIN_N * 3).map(() => (Math.random() - 0.5) * RAIN_BOX);
 const rainGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
 const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0x9fb8ff, size: 0.15, transparent: true, opacity: 0.6 }));
 rain.visible = false; rain.frustumCulled = false; scene.add(rain);
+function startStorm(ang, left) { // left < STORM_TIME when you join during a storm
+  stormT = left; windAng = ang; stormClock = STORM_TIME - left;
+  say('STORM! Side winds and rain. Fares pay 3x!', 4, true);
+}
+// Practice (or a lost connection) has no server: roll the weather here, the same way as weather() in main.go
+let weatherT = 60;
+function localWeather(dt) {
+  if (ws || (weatherT -= dt) > 0) return;
+  weatherT = 60;
+  if (Math.random() < 0.5) startStorm(Math.random() * Math.PI * 2, STORM_TIME);
+  else if (!terror && Math.random() < 0.5) spawnTerror();
+}
 function storm(dt) {
-  if ((stormCheckT -= dt) <= 0) {
-    stormCheckT = STORM_EVERY;
-    if (stormT <= 0 && Math.random() < 0.5) {
-      stormT = STORM_TIME; windAng = Math.random() * Math.PI * 2;
-      say('STORM! Side winds and rain. Fares pay 3x!', 4);
-    } else if (stormT <= 0 && !terror && Math.random() < 0.5) spawnTerror();
-  }
+  localWeather(dt);
   if (stormT <= 0) { wind.set(0, 0, 0); rain.visible = false; return; }
   if ((stormT -= dt) <= 0) say('The storm is over.', 2);
   stormClock += dt;
@@ -863,9 +911,9 @@ function storm(dt) {
   rainGeo.attributes.position.needsUpdate = true;
 }
 
-// terrorist: when no storm comes, a 50% chance of a man with a bazooka on the ground near the taxi.
+// terrorist: the server sends him to all players at once; each player gets his own man on the ground near their taxi.
 // He fires one homing shot (like a taxi shot, but it climbs) from far away, then goes. Hit: he laughs. Miss or shield: "Oh no!"
-const TERROR_TIME = 30, TERROR_RANGE = 150, TERROR_AIM = 3; // AIM: seconds before he can shoot, so you hear him first
+const TERROR_TIME = 30, TERROR_RANGE = 150, TERROR_AIM = 3; // AIM: seconds after his shout ends before he can shoot
 let terror = null; // { g, t, wait, shot }
 const dangerEl = document.getElementById('danger');
 function spawnTerror() {
@@ -876,8 +924,9 @@ function spawnTerror() {
     people.delete(g); // not a guest: the taxi does not run him over
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.6), new THREE.MeshStandardMaterial({ color: 0x4a5a2a }));
     tube.rotation.x = Math.PI / 2; tube.position.set(0.35, 0.7, 0); g.add(tube); // bazooka on his shoulder
-    terror = { g, t: TERROR_TIME, wait: TERROR_AIM, shot: false };
-    say('"I am the Bazooka man and you shall die!"', 3); sfx.bazooka();
+    g.scale.setScalar(2); // twice as big as a guest, so you can see him
+    terror = { g, t: TERROR_TIME, wait: TERROR_AIM + (sfx.bazooka.audio.duration || 6), shot: false }; // 6: the shout is 5.7 s, if the file is not loaded yet
+    say('"I am the Bazooka man and you shall die!"', 3, true); sfx.bazooka();
     return;
   }
 }
@@ -897,7 +946,7 @@ function updateTerror(dt) {
   if ((terror.wait -= dt) > 0 || !alive() || ghost || g.position.distanceTo(pos) > TERROR_RANGE) return;
   terror.shot = true;
   const d = toT.subVectors(pos, g.position).normalize();
-  addBullet(g.position.x + d.x * 1.5, g.position.y + 0.8, g.position.z + d.z * 1.5, d.x, d.z, false, 'terror', d.y);
+  addBullet(g.position.x + d.x * 1.5, g.position.y + 1.4, g.position.z + d.z * 1.5, d.x, d.z, false, 'terror', d.y);
   sfx.shot();
 }
 
@@ -906,6 +955,7 @@ function update(dt) {
   autoCam(dt);
   storm(dt);
   updateTerror(dt);
+  msgHold -= dt;
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
@@ -1000,6 +1050,8 @@ function connect() {
     else if (m.t === 'saved') { money = 0; say(`$${m.score} saved to the high scores. You start again at $0.`, 3); }
     else if (m.t === 'nosave') say('Too late: your money is no longer enough for the high scores.', 3);
     else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`HIT! +$${SHOT_BOUNTY}`); }
+    else if (m.t === 'storm') startStorm(m.ang, m.left);
+    else if (m.t === 'terror' && !terror) spawnTerror();
     else if (m.t === 'shot') { addBullet(m.x, m.y, m.z, m.dx, m.dz, false, String(m.by)); sfx.shot(); }
     else if (m.t === 's') {
       for (const [id, s] of Object.entries(m.p)) {
@@ -1044,7 +1096,7 @@ function checkTop() {
   fetch('api/highscores').then(r => r.json()).then(list => {
     const m = Math.floor(money);
     if (!qualifies(m, list) || !topEl.hidden) return;
-    document.getElementById('topText').textContent = `You have $${m}: enough for the high scores!`;
+    document.getElementById('topText').textContent = `$${m}`;
     topEl.hidden = false;
     topName.value = localStorage.getItem('taxiName') ?? '';
     topName.focus();
@@ -1204,6 +1256,9 @@ startEl.addEventListener('click', e => {
 const tipsBox = document.getElementById('tipsBox');
 tipsBox.checked = tips;
 tipsBox.addEventListener('change', () => { tips = tipsBox.checked; localStorage.setItem('tips', tips ? '1' : '0'); });
+const volBox = document.getElementById('volBox');
+volBox.value = vol * 100;
+volBox.addEventListener('input', () => { setVol(volBox.value / 100); sfx.cash(); }); // the jingle lets you hear the new volume
 const smartBox = document.getElementById('smartCam');
 smartBox.checked = smartCam;
 smartBox.addEventListener('change', () => setSmartCam(smartBox.checked));

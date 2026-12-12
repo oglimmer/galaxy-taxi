@@ -129,3 +129,37 @@ func TestFreeHome(t *testing.T) {
 }
 
 var now0 = time.Now()
+
+func TestWeather(t *testing.T) {
+	w := &world{players: map[int]*player{}}
+	p := &player{out: make(chan any, 16)}
+	w.players[1] = p
+	now := time.Now()
+	rolls := func(v ...float64) func() float64 {
+		return func() float64 { r := v[0]; v = v[1:]; return r }
+	}
+	got := func() string {
+		if len(p.out) == 0 {
+			return ""
+		}
+		return (<-p.out).(map[string]any)["t"].(string)
+	}
+	w.weather(now, rolls(0.9, 0.9))
+	if got() != "" {
+		t.Fatal("no storm, no bazooka man")
+	}
+	w.weather(now, rolls(0.9, 0.1))
+	if got() != "terror" {
+		t.Fatal("want the bazooka man")
+	}
+	w.weather(now, rolls(0.1, 0.25))
+	if got() != "storm" {
+		t.Fatal("want a storm")
+	}
+	if m := w.stormMsg(now.Add(10 * time.Second)); m == nil || m["left"].(float64) != 20 {
+		t.Fatal("a late joiner gets the 20 s that are left")
+	}
+	if w.stormMsg(now.Add(stormTime)) != nil {
+		t.Fatal("storm is over after 30 s")
+	}
+}
