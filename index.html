@@ -212,6 +212,7 @@
      <li>Land slowly on their pad. The gauge on the right must be green. The guest walks to your taxi.</li>
      <li>Fly to the pad under the light beam and land there.</li>
      <li>Get paid: $15 plus a bonus for distance, minus $0.50 for every second of the ride.</li>
+     <li>Storms: sometimes a storm comes. Strong side winds push your taxi, and rain falls. Every fare you deliver in a storm pays 3x.</li>
     </ol>
     <h3>Good to know</h3>
     <ul class="facts">
@@ -780,11 +781,11 @@ function walkTo(g, x, z, stopDist, done, keep = () => true) { walkers.push({ g, 
 
 function onLanded(p) {
   if (passenger && passenger.dest === p) {
-    const fare = fareFor(passenger.from, p, passenger.time);
+    const fare = fareFor(passenger.from, p, passenger.time) * fareMult();
     money += fare; passenger = null; beam.visible = false;
     if (tips) { tips = false; localStorage.setItem('tips', '0'); } // first fare: the player knows the game now
     sfx.cash();
-    say('+$' + fare);
+    say('+$' + fare + (fareMult() > 1 ? ' (storm 3x)' : ''));
     // guest steps out of the taxi's side door and walks a few steps away (stays on the pad)
     const a = taxi.rotation.y, clamp = (v, c) => Math.max(c - 4, Math.min(c + 4, v));
     const g = makeGuest(p.color, pos.x + Math.cos(a) * 1.2, p.h, pos.z - Math.sin(a) * 1.2);
@@ -823,9 +824,44 @@ function collide(prevBottom) {
   if (pos.y > 60) { pos.y = 60; vel.y = Math.min(vel.y, 0); }
 }
 
+// storm: every minute a 50% chance. Side wind (a sideways pull that turns and gusts) and rain; fares pay 3x.
+const STORM_EVERY = 60, STORM_TIME = 30, WIND_MAX = 7; // wind stays below STEER, so you can always fight it
+let stormT = 0, stormCheckT = STORM_EVERY, windAng = 0, stormClock = 0;
+const wind = new THREE.Vector3(), fareMult = () => stormT > 0 ? 3 : 1;
+const RAIN_N = 3000, RAIN_BOX = 60, rainPos = new Float32Array(RAIN_N * 3).map(() => (Math.random() - 0.5) * RAIN_BOX);
+const rainGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0x9fb8ff, size: 0.15, transparent: true, opacity: 0.6 }));
+rain.visible = false; rain.frustumCulled = false; scene.add(rain);
+function storm(dt) {
+  if ((stormCheckT -= dt) <= 0) {
+    stormCheckT = STORM_EVERY;
+    if (stormT <= 0 && Math.random() < 0.5) {
+      stormT = STORM_TIME; windAng = Math.random() * Math.PI * 2;
+      say('STORM! Side winds and rain. Fares pay 3x!', 4);
+    }
+  }
+  if (stormT <= 0) { wind.set(0, 0, 0); rain.visible = false; return; }
+  if ((stormT -= dt) <= 0) say('The storm is over.', 2);
+  stormClock += dt;
+  windAng += Math.sin(stormClock * 0.4) * 0.6 * dt; // the wind turns slowly
+  const ramp = Math.max(0, Math.min(1, stormClock / 3, stormT / 3)); // soft start and end
+  const gust = WIND_MAX * ramp * (0.6 + 0.4 * Math.sin(stormClock * 1.3));
+  wind.set(Math.cos(windAng) * gust, 0, Math.sin(windAng) * gust);
+  if (stormT <= 0) stormClock = 0;
+  // rain falls in a box that moves with the taxi
+  rain.visible = true; rain.position.copy(pos);
+  const h = RAIN_BOX / 2;
+  for (let i = 0; i < rainPos.length; i += 3) {
+    rainPos[i] += wind.x * 2 * dt; rainPos[i + 1] -= 40 * dt; rainPos[i + 2] += wind.z * 2 * dt;
+    for (let k = 0; k < 3; k++) rainPos[i + k] = ((rainPos[i + k] + h) % RAIN_BOX + RAIN_BOX) % RAIN_BOX - h;
+  }
+  rainGeo.attributes.position.needsUpdate = true;
+}
+
 function update(dt) {
   readPad(dt);
   autoCam(dt);
+  storm(dt);
   if (msgT > 0 && (msgT -= dt) <= 0) msgEl.textContent = '';
   // one guest at a time: the next one comes 2s after the last is delivered (or lost in a crash)
   if (!passenger && !pads.some(p => p.guest) && (spawnT -= dt) <= 0) { spawnGuest(); spawnT = 2; }
@@ -882,8 +918,8 @@ function update(dt) {
   // keys are relative to the camera: "up" always flies away from the viewer
   const c = Math.cos(camYaw), s = Math.sin(camYaw);
   const wx = ix * c + iz * s, wz = -ix * s + iz * c;
-  vel.x = (vel.x + wx * STEER * dt) * (1 - DRAG * dt);
-  vel.z = (vel.z + wz * STEER * dt) * (1 - DRAG * dt);
+  vel.x = (vel.x + (wx * STEER + wind.x) * dt) * (1 - DRAG * dt);
+  vel.z = (vel.z + (wz * STEER + wind.z) * dt) * (1 - DRAG * dt);
   if (Math.hypot(vel.x, vel.z) > 0.5) taxi.rotation.y = Math.atan2(vel.x, vel.z) + Math.PI;
 
   const prevBottom = pos.y - HY;
@@ -1072,8 +1108,9 @@ function hud() {
   const warn = fuel <= 0 ? ['Out of fuel', 'var(--bad)'] : atGas ? (money > 0 ? ['Refueling', 'var(--cab)'] : ['No money for fuel', 'var(--bad)']) : null;
   hudEl.innerHTML = `<div class="money">$${Math.floor(money)}</div>` +
     (passenger ? `<div class="job"><span class="chip" style="background:${hex(passenger.dest.color)}"></span>To ${passenger.dest.name}</div>` +
-                 `<div class="fare">Fare now <b>$${fareFor(passenger.from, passenger.dest, passenger.time)}</b>, ${passenger.time.toFixed(0)} s</div>`
+                 `<div class="fare">Fare now <b>$${fareFor(passenger.from, passenger.dest, passenger.time) * fareMult()}</b>, ${passenger.time.toFixed(0)} s</div>`
                : '<div class="job fare">Pick up a waiting guest</div>') +
+    (stormT > 0 ? `<div class="warn" style="color:var(--cab)">Storm: fares 3x, ${Math.ceil(stormT)} s</div>` : '') +
     (warn ? `<div class="warn" style="color:${warn[1]}">${warn[0]}</div>` : '');
   // highest thing under the taxi: landing works only if it is a pad
   const below = solids.filter(b => Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 && b.top <= pos.y - HY + 0.01)
