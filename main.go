@@ -19,7 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-//go:embed index.html models sounds
+//go:embed index.html models sounds lib
 var static embed.FS
 
 // taxi half size, same as HX/HY/HZ in index.html
