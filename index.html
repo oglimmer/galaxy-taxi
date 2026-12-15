@@ -673,7 +673,9 @@ function startAudio() {
 addEventListener('keydown', startAudio);
 addEventListener('pointerdown', startAudio);
 addEventListener('touchend', startAudio);
-addEventListener('gesturestart', e => e.preventDefault()); // iPad Safari: no pinch zoom
+// iPad Safari zooms on a fast double tap even with touch-action set; cancelling touchend on the game controls stops it.
+// Not on the dialogs: there touchend must still make the click. Pinch zoom stays, so a zoomed page can always be zoomed out.
+document.addEventListener('touchend', e => { if (e.target.closest?.('#touch, .tool, canvas')) e.preventDefault(); }, { passive: false });
 
 function tone(type, f0, f1, dur, vol, delay = 0) {
   if (!ac) return;
