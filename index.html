@@ -154,6 +154,8 @@
     #boost { position: fixed; right: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; touch-action: none;
       border: 2px solid var(--cab); background: rgba(255,199,44,0.25); color: var(--ink); font: 700 22px var(--cond); }
     #boost.on { background: var(--cab); color: #1a1400; }
+    .swap #stick { left: auto; right: 24px; } /* start screen option: stick right, boost left */
+    .swap #boost { right: auto; left: 24px; }
     #inst { top: 14px; transform: none; }
     #gauge, #fuel { height: 110px; }
     #net { right: auto; left: 50%; transform: translateX(-50%); }
@@ -214,6 +216,7 @@
      <button data-vy="4" data-h="3" class="level"><b>Hard</b><small>Only soft landings</small></button>
     </div>
     <p class="note"><label><input type="checkbox" id="tipsBox"> <b>Tips for beginners</b>: short help at the top of the screen until your first fare.</label></p>
+    <p class="note only-touch"><label><input type="checkbox" id="swapBox"> <b>Swap sides</b>: stick on the right, boost on the left.</label></p>
     <p class="note"><label><b>Volume</b> <input type="range" id="volBox" min="0" max="100" step="5"></label></p>
    </section>
    <section aria-labelledby="scoresTitle" id="scoresBox" hidden>
@@ -225,8 +228,8 @@
    <section aria-labelledby="hControls">
     <h2 id="hControls">Controls</h2>
     <ul class="facts only-touch">
-     <li><b>Boost up</b>: hold the yellow button, bottom right.</li>
-     <li><b>Steer</b>: the stick, bottom left. Only while flying. Forward always flies away from you.</li>
+     <li><b>Boost up</b>: hold the yellow button, bottom right (left if you swap them).</li>
+     <li><b>Steer</b>: the stick, bottom left (right if you swap them). Only while flying. Forward always flies away from you.</li>
      <li><b>Look around</b>: drag on the city.</li>
      <li><b>Shoot and Shield</b>: tap their slots at the bottom.</li>
     </ul>
@@ -1336,6 +1339,10 @@ const anyOf = a => a[Math.floor(Math.random() * a.length)]; // not pick(): that 
 const randomName = () => anyOf(['Turbo', 'Neon', 'Lucky', 'Rocket', 'Night', 'Swift', 'Crazy', 'Cosmic', 'Jet', 'Silver']) + ' ' +
   anyOf(['Comet', 'Cab', 'Driver', 'Falcon', 'Pilot', 'Fox', 'Star', 'Hawk', 'Tiger', 'Bolt']);
 nameBox.value = localStorage.getItem('taxiName') || randomName();
+const swapBox = document.getElementById('swapBox'), touchEl = document.getElementById('touch');
+swapBox.checked = localStorage.getItem('swap') === '1';
+touchEl.classList.toggle('swap', swapBox.checked);
+swapBox.addEventListener('change', () => { touchEl.classList.toggle('swap', swapBox.checked); localStorage.setItem('swap', swapBox.checked ? '1' : '0'); });
 const tipsBox = document.getElementById('tipsBox');
 tipsBox.checked = tips;
 tipsBox.addEventListener('change', () => { tips = tipsBox.checked; localStorage.setItem('tips', tips ? '1' : '0'); });
