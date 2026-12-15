@@ -77,6 +77,7 @@ type player struct {
 	shotUsed   bool      // the last shot already hit someone
 	shieldAt   time.Time // last time the shield went on
 	money      int       // the player's money, from the last state
+	name       string    // shown to others when this player shoots or gets shot
 	out        chan any
 }
 
@@ -199,8 +200,8 @@ func (w *world) handle(id int, p *player, m msg, now time.Time) {
 		}
 		p.shotUsed = true
 		q.crashUntil = now.Add(3 * time.Second)
-		q.send(map[string]string{"t": "crash", "why": "shot"})
-		p.send(map[string]string{"t": "kill"}) // the shooter gets the bounty
+		q.send(map[string]string{"t": "crash", "why": "shot", "by": p.name})
+		p.send(map[string]string{"t": "kill", "name": q.name}) // the shooter gets the bounty
 	case "name": // the player quits: their money goes into the high scores and back to 0
 		if !w.board.qualifies(p.money) {
 			p.send(map[string]string{"t": "nosave"})
@@ -254,7 +255,7 @@ func (w *world) serveWS(rw http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	p := &player{out: make(chan any, 16)}
+	p := &player{out: make(chan any, 16), name: cleanName(r.URL.Query().Get("name"))}
 	w.mu.Lock()
 	w.next++
 	id := w.next

@@ -46,8 +46,8 @@ func TestTaxiCrash(t *testing.T) {
 
 func TestShieldAndShots(t *testing.T) {
 	w := &world{players: map[int]*player{}, board: &board{path: t.TempDir() + "/hs.json"}}
-	a := &player{out: make(chan any, 16)}
-	b := &player{out: make(chan any, 16)}
+	a := &player{out: make(chan any, 16), name: "Ann"}
+	b := &player{out: make(chan any, 16), name: "Bob"}
 	w.players[1], w.players[2] = a, b
 	now := time.Now()
 	last := func(p *player) (m any) {
@@ -104,11 +104,11 @@ func TestShieldAndShots(t *testing.T) {
 	}
 	b.st.Shield = false
 	w.handle(1, a, msg{T: "hit", ID: 2}, now)
-	if !isCrash(last(b)) {
-		t.Fatal("shot must crash b")
+	if m, _ := last(b).(map[string]string); m["t"] != "crash" || m["by"] != "Ann" {
+		t.Fatal("shot must crash b and name the shooter", m)
 	}
-	if m, _ := last(a).(map[string]string); m["t"] != "kill" {
-		t.Fatal("the shooter must get the kill")
+	if m, _ := last(a).(map[string]string); m["t"] != "kill" || m["name"] != "Bob" {
+		t.Fatal("the shooter must get the kill and the victim's name", m)
 	}
 	b.crashUntil = time.Time{}
 	w.handle(1, a, msg{T: "hit", ID: 2}, now)

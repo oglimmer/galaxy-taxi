@@ -94,6 +94,12 @@
   #start .mode:has(input:checked) { border-color: var(--cab); }
   #start .mode:has(input:focus) { outline: 3px solid #fff; outline-offset: 2px; }
   #start .mode input { accent-color: var(--cab); margin: 4px 0 0; }
+  #start .name { display: grid; gap: 6px; margin: 0 0 16px; }
+  #start .name[hidden] { display: none; }
+  #start .name span { font-size: 14px; color: var(--dim); }
+  #start .name input { box-sizing: border-box; width: 100%; max-width: 340px; font: 700 18px system-ui, sans-serif; padding: 10px 14px; color: var(--ink);
+    background: var(--panel); border: 2px solid var(--line); border-radius: 6px; }
+  #start .name input:focus { border-color: var(--cab); outline: 3px solid #fff; outline-offset: 2px; }
   #start .mode b { font-size: 17px; }
   #start .mode span { grid-column: 2; color: var(--dim); font-size: 14px; }
   #start .hint { color: var(--dim); margin-bottom: 10px; }
@@ -134,6 +140,7 @@
     #start fieldset { grid-template-columns: 1fr; }
   }
   /* touch screens: a stick (steer) bottom left, a boost button bottom right, tap the shoot/shield slots; desktop never sees these */
+  * { touch-action: manipulation; } /* iPad Safari ignores user-scalable=no: this stops double-tap zoom but keeps scrolling */
   canvas { touch-action: none; }
   #touch, .only-touch { display: none; }
   @media (pointer: coarse) {
@@ -198,6 +205,8 @@
      <label class="mode"><input type="radio" name="mode" value="solo" checked><b>Practice</b><span>Fly alone. You pick how hard a landing your taxi survives.</span></label>
      <label class="mode"><input type="radio" name="mode" value="multi"><b>Real world</b><span>Share the city with other players. Always Easy. Shoot, shield, and get into the high scores.</span></label>
     </fieldset>
+    <label class="name" id="nameRow" hidden><b>Your name</b><span>Other players see it when you shoot them or they shoot you.</span>
+     <input id="nameBox" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
     <p class="hint level">Pick a difficulty to start.</p>
     <div class="levels">
      <button data-vy="8" data-h="6" id="easy"><b>Easy</b><small class="level">Survives rough landings</small></button>
@@ -249,7 +258,7 @@
     </ol>
     <h3>Good to know</h3>
     <ul class="facts">
-     <li><b>Land only on pads</b>: the colored pads on the roofs, and your gray home pad. When a guest gets in or out at pad 2 to 5, that pad moves to another roof. Roofs, trees, and the ground make you crash.</li>
+     <li><b>Land on any roof</b> to rest. Guests get in and out only on the colored pads and your gray home pad. When a guest gets in or out at pad 2 to 5, that pad moves to another roof. The ground makes you crash.</li>
      <li><b>Crash</b> into a building, the ground, or land too fast: you go back to your home pad and lose your guest.</li>
      <li><b>Fuel</b> burns while you boost. Land on Pad 1, the gas station, to refuel. A full tank costs $50. With an empty tank you get towed there.</li>
      <li><b>Guests</b> die if you fly into them.</li>
@@ -421,7 +430,8 @@ const pads = [
   { x: -30, z: 30, h: 4, color: 0xffaa33 },
   { x: 35, z: 25, h: 18, color: 0xcc55ff },
 ].map((p, i) => {
-  const box = addBox(p.x, p.z, 9, 9, 0, p.h, 0x555a66);
+  const box = addBox(p.x, p.z, 9, 9, 0, p.h, 0x555a66, lit);
+  box.lit = false; // windows, but padSpots must stay as they were (the server picks roofs by index)
   box.pad = { ...p, w: 9, d: 9, box, name: 'Pad ' + (i + 1), guest: null,
     slab: mesh(new THREE.BoxGeometry(9.2, 0.2, 9.2), p.color, p.x, p.h + 0.1, p.z), label: label(String(i + 1), hex(p.color)) };
   box.pad.label.position.set(p.x, p.h + 7, p.z);
@@ -445,7 +455,8 @@ label('GAS', '#ffcc00').position.set(GAS.x - 3.4, GAS.h + 3.6, GAS.z - 3.4);
 // A home pad never has a guest and is never a destination (it is not in `pads`).
 const homes = Array.from({ length: 8 }, (_, k) => {
   const a = k * Math.PI / 4, x = Math.round(Math.cos(a) * 70), z = Math.round(Math.sin(a) * 70);
-  const box = addBox(x, z, 7, 7, 0, 3, 0x444a55);
+  const box = addBox(x, z, 7, 7, 0, 3, 0x444a55, lit);
+  box.lit = false; // windows, but no guest pad may move onto a home
   box.pad = { x, z, h: 3, name: 'Home pad', guest: null, slab: mesh(new THREE.BoxGeometry(7.2, 0.2, 7.2), 0x777777, x, 3.1, z) };
   return box.pad;
 });
@@ -464,8 +475,8 @@ addBox(0, -28, 6, 6, 0, 26, 0x39404d, lit);
 addBox(15, 12, 7, 5, 0, 14, 0x39404d, lit);
 addBox(-15, -5, 5, 8, 0, 22, 0x39404d, lit);
 addBox(-5, 35, 10, 4, 0, 11, 0x39404d, lit);
-addBox(33, -5, 16, 2, 15, 17, 0x884444); // bridge bar
-for (const x of [26, 40]) addBox(x, -5, 1.5, 1.5, 0, 15, 0x884444); // its two pillars
+addBox(33, -5, 16, 2, 15, 17, 0x884444).noLand = true; // bridge bar: too thin to land on
+for (const x of [26, 40]) addBox(x, -5, 1.5, 1.5, 0, 15, 0x884444).noLand = true; // its two pillars
 addBox(-45, 0, 4, 4, 0, 30, 0x39404d, lit);
 
 // --- ground: a night city seen from above. 10x10 blocks of 20 units, roads between them ---
@@ -577,9 +588,38 @@ function drawGround() {
 mesh(new THREE.BoxGeometry(200, 1, 200), 0xffffff, 0, -0.5, 0, { map: drawGround() }); // ground (y=0 is deadly)
 
 // --- taxi ---
+// small cars drive the streets: one lane each way per road, straight on, back in at the far edge. Only for looks: they hit nothing.
+// a lane is used only if no building or pillar stands on it
+const cars = [], CAR_SPEED = [5, 9];
+for (let k = -80; k <= 80; k += BLOCK) for (const along of ['x', 'z']) for (const dir of [1, -1]) {
+  const side = along === 'z' ? 'x' : 'z', lane = k + dir; // drive on the right
+  if (solids.some(b => b.bottom < 1 && Math.abs(lane - b[side]) < (side === 'x' ? b.w : b.d) / 2 + 0.8)) continue;
+  for (let n = Math.random() < 0.5 ? 1 : 2; n > 0; n--) {
+    const c = mesh(new THREE.BoxGeometry(1.1, 0.5, 2.2), pick([0xd0d0d0, 0x3a6fd8, 0xc0392b, 0x2e8b57, 0x222222, 0xe0e0e0]), 0, 0.35, 0);
+    c.add(mesh(new THREE.BoxGeometry(0.9, 0.35, 1.1), 0x223344, 0, 0.42, 0.1)); // cabin
+    c.add(mesh(new THREE.BoxGeometry(0.9, 0.12, 0.05), 0x111111, 0, 0, -1.11, { emissive: 0xffffcc, emissiveIntensity: 2 })); // headlights
+    c.add(mesh(new THREE.BoxGeometry(0.9, 0.12, 0.05), 0x111111, 0, 0, 1.11, { emissive: 0xff2200, emissiveIntensity: 1.5 })); // tail lights
+    c.position[side] = lane; c.position[along] = Math.random() * 200 - 100;
+    c.rotation.y = along === 'z' ? (dir > 0 ? Math.PI : 0) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2); // front (-z) points along the drive
+    cars.push({ c, along, v: dir * (CAR_SPEED[0] + Math.random() * (CAR_SPEED[1] - CAR_SPEED[0])) });
+  }
+}
+function moveCars(dt) {
+  for (const { c, along, v } of cars) {
+    c.position[along] += v * dt;
+    if (Math.abs(c.position[along]) > 100) c.position[along] -= Math.sign(c.position[along]) * 200;
+  }
+}
+
 const taxi = new THREE.Group();
 const part = (geo, color, x, y, z, extra) => { const m = mesh(geo, color, x, y, z, extra); taxi.add(m); return m; };
-part(new THREE.BoxGeometry(2, 0.7, 3), 0xffcc00, 0, 0, 0);
+part(new THREE.BoxGeometry(2, 0.7, 3), 0xffcc00, 0, 0, 0).material.name = 'TaxiYellow';
+// Real world: each player's taxi body gets a color from their id, the same in every game
+const TAXI_COLORS = [0xffcc00, 0xe53935, 0x1e88e5, 0x43a047, 0xff7a00, 0x8e24aa, 0xff4fa3, 0xeeeeee];
+const taxiColor = id => TAXI_COLORS[id % TAXI_COLORS.length];
+function paintTaxi(g, color) {
+  g.traverse(o => { if (o.material?.name === 'TaxiYellow') { o.material = o.material.clone(); o.material.color.set(color); } });
+}
 part(new THREE.BoxGeometry(1.6, 0.5, 1.4), 0x88ccff, 0, 0.6, -0.2, { metalness: 0.5 });
 for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]])
   part(new THREE.CylinderGeometry(0.35, 0.35, 0.4), 0x333333, x, -0.35, z);
@@ -592,6 +632,7 @@ scene.add(taxi);
 loadModel('taxi', m => { // front = Blender +Y = three -z, like the box taxi
   for (const c of [...taxi.children]) if (c !== flame && c !== bubble) taxi.remove(c);
   taxi.add(m);
+  if (myId) paintTaxi(taxi, taxiColor(myId)); // the model may load after the server said hello
 });
 
 const beam = mesh(new THREE.CylinderGeometry(3, 3, 80, 24, 1, true), 0xffffff, 0, 0, 0,
@@ -632,6 +673,7 @@ function startAudio() {
 addEventListener('keydown', startAudio);
 addEventListener('pointerdown', startAudio);
 addEventListener('touchend', startAudio);
+addEventListener('gesturestart', e => e.preventDefault()); // iPad Safari: no pinch zoom
 
 function tone(type, f0, f1, dur, vol, delay = 0) {
   if (!ac) return;
@@ -749,7 +791,7 @@ const tipEl = document.getElementById('tip'), BOOST_KEY = matchMedia('(pointer: 
 function tipText() {
   if (passenger) return 'Your guest wants to go to the pad under the light beam. Fly there and land slowly.';
   if (landed) return `Hold ${BOOST_KEY} to fly up. A guest waits on one of the colored pads. Fly there.`;
-  return 'You can land only on a pad. Roofs, trees and the ground make you crash. Come down slowly: the label on the right must be green.';
+  return 'You can land on a pad or a roof. The ground makes you crash. Come down slowly: the label on the right must be green.';
 }
 
 // smart camera: swing the orbit behind the direction of flight; slow taxis (hovering) leave the camera alone
@@ -886,12 +928,12 @@ function collide(prevBottom) {
                 pos.y - HY < b.top && pos.y + HY > b.bottom;
     if (!hit) continue;
     const onTop = prevBottom >= b.top - 0.01;
-    if (b.pad && onTop && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
-      landed = b.pad; vel.set(0, 0, 0); pos.y = b.top + HY;
+    if (!b.noLand && onTop && touchdown(vel.y, Math.hypot(vel.x, vel.z)) === 'land') {
+      landed = b.pad || b; vel.set(0, 0, 0); pos.y = b.top + HY; // any roof holds the taxi; only pads have guests
       sfx.land();
-      return onLanded(landed);
+      return b.pad && onLanded(landed);
     }
-    return crash(onTop && !b.pad ? 'Not a pad!' : undefined);
+    return crash();
   }
   // world edges: soft walls
   // 98: the edge houses (some hold pads) reach out to 97; the ground ends at 100
@@ -1061,9 +1103,10 @@ const send = m => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m)
 const taxisTouch = (a, b) => Math.abs(a.x - b.x) < 2 * HX && Math.abs(a.y - b.y) < 2 * HY && Math.abs(a.z - b.z) < 2 * HZ;
 console.assert(taxisTouch({ x: 0, y: 5, z: 0 }, { x: 2, y: 5.5, z: 1 }), 'close taxis touch');
 console.assert(!taxisTouch({ x: 0, y: 5, z: 0 }, { x: 0, y: 7, z: 0 }), 'taxi above does not touch');
-function otherTaxi() {
+function otherTaxi(id) {
   const g = new THREE.Group();
-  g.add(models.taxi ? models.taxi.clone() : new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 3), new THREE.MeshStandardMaterial({ color: 0xffcc00 })));
+  g.add(models.taxi ? models.taxi.clone() : new THREE.Mesh(new THREE.BoxGeometry(2, 0.7, 3), new THREE.MeshStandardMaterial({ color: 0xffcc00, name: 'TaxiYellow' })));
+  paintTaxi(g, taxiColor(id));
   g.userData.flame = flame.clone(); g.add(g.userData.flame);
   g.userData.bubble = bubble.clone(); g.add(g.userData.bubble);
   g.traverse(o => { o.castShadow = true; });
@@ -1071,22 +1114,22 @@ function otherTaxi() {
   scene.add(g); return g;
 }
 function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?name=${encodeURIComponent(nameBox.value)}`);
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'hello') { myId = m.id; setHome(m.home); placePads(m.pads); respawn(); }
+    if (m.t === 'hello') { myId = m.id; paintTaxi(taxi, taxiColor(myId)); setHome(m.home); placePads(m.pads); respawn(); }
     else if (m.t === 'pads') placePads(m.spots);
-    else if (m.t === 'crash' && alive()) crash(m.why === 'shot' ? 'SHOT DOWN!' : 'CRASH! You hit another taxi.');
+    else if (m.t === 'crash' && alive()) crash(m.why === 'shot' ? `SHOT DOWN by ${m.by}!` : 'CRASH! You hit another taxi.');
     else if (m.t === 'saved') { money = 0; say(`$${m.score} saved to the high scores. You start again at $0.`, 3); }
     else if (m.t === 'nosave') say('Too late: your money is no longer enough for the high scores.', 3);
-    else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`HIT! +$${SHOT_BOUNTY}`); }
+    else if (m.t === 'kill') { money += SHOT_BOUNTY; sfx.cash(); say(`You hit ${m.name}! +$${SHOT_BOUNTY}`); }
     else if (m.t === 'storm') startStorm(m.ang, m.left);
     else if (m.t === 'terror' && !terror) spawnTerror();
     else if (m.t === 'shot') { addBullet(m.x, m.y, m.z, m.dx, m.dz, false, String(m.by)); sfx.shot(); }
     else if (m.t === 's') {
       for (const [id, s] of Object.entries(m.p)) {
         if (+id === myId) continue;
-        if (!others.has(id)) others.set(id, otherTaxi()).get(id).position.set(s.x, s.y, s.z);
+        if (!others.has(id)) others.set(id, otherTaxi(+id)).get(id).position.set(s.x, s.y, s.z);
         others.get(id).userData.s = s;
       }
       for (const [id, o] of others) if (!(id in m.p)) { scene.remove(o); others.delete(id); }
@@ -1244,11 +1287,11 @@ function hud() {
                : '<div class="job fare">Pick up a waiting guest</div>') +
     (stormT > 0 ? `<div class="warn" style="color:var(--cab)">Storm: fares 3x, ${Math.ceil(stormT)} s</div>` : '') +
     (warn ? `<div class="warn" style="color:${warn[1]}">${warn[0]}</div>` : '');
-  // highest thing under the taxi: landing works only if it is a pad
+  // highest thing under the taxi: landing works on any roof but the bridge
   const below = solids.filter(b => Math.abs(pos.x - b.x) < HX + b.w / 2 && Math.abs(pos.z - b.z) < HZ + b.d / 2 && b.top <= pos.y - HY + 0.01)
     .reduce((a, b) => (!a || b.top > a.top ? b : a), null);
-  const padBelow = landed || below?.pad;
-  landingEl.textContent = !padBelow ? 'No pad below' : ok ? 'Safe to land' : -vy > SAFE_VY ? 'Falling too fast' : 'Moving too fast';
+  const padBelow = landed || (below && !below.noLand);
+  landingEl.textContent = !padBelow ? 'No roof below' : ok ? 'Safe to land' : -vy > SAFE_VY ? 'Falling too fast' : 'Moving too fast';
   landingEl.classList.toggle('bad', !ok || !padBelow);
   tipEl.hidden = !tips || crashT > 0;
   if (tips) tipEl.textContent = tipText();
@@ -1279,10 +1322,18 @@ const startEl = document.getElementById('start');
 startEl.addEventListener('click', e => {
   const b = e.target.closest('[data-vy]');
   if (!b) return;
+  const multi = startEl.querySelector('input[value=multi]').checked;
+  if (multi && !nameBox.value.trim()) return nameBox.focus(); // Real world: others see your name when you shoot or get shot
   SAFE_VY = +b.dataset.vy; SAFE_H = +b.dataset.h;
-  if (startEl.querySelector('input[value=multi]').checked) connect();
+  if (multi) { localStorage.setItem('taxiName', nameBox.value.trim()); connect(); }
   drawZones(); startEl.remove(); started = true;
 });
+const nameRow = document.getElementById('nameRow'), nameBox = document.getElementById('nameBox');
+// no saved name yet: a random one like "Turbo Comet" (both lists short enough to stay within 16 letters)
+const anyOf = a => a[Math.floor(Math.random() * a.length)]; // not pick(): that one uses the city's fixed random numbers
+const randomName = () => anyOf(['Turbo', 'Neon', 'Lucky', 'Rocket', 'Night', 'Swift', 'Crazy', 'Cosmic', 'Jet', 'Silver']) + ' ' +
+  anyOf(['Comet', 'Cab', 'Driver', 'Falcon', 'Pilot', 'Fox', 'Star', 'Hawk', 'Tiger', 'Bolt']);
+nameBox.value = localStorage.getItem('taxiName') || randomName();
 const tipsBox = document.getElementById('tipsBox');
 tipsBox.checked = tips;
 tipsBox.addEventListener('change', () => { tips = tipsBox.checked; localStorage.setItem('tips', tips ? '1' : '0'); });
@@ -1297,6 +1348,7 @@ startEl.querySelector('button').focus({ preventScroll: true }); // a small scree
 startEl.addEventListener('change', () => {
   const multi = startEl.querySelector('input[value=multi]').checked;
   for (const el of startEl.querySelectorAll('.level')) el.hidden = multi;
+  nameRow.hidden = !multi;
   document.querySelector('#easy b').textContent = multi ? 'Start' : 'Easy';
 });
 // gamepad on the start screen: D-pad or left stick moves the focus, A picks
@@ -1320,6 +1372,7 @@ function menuMove(step) {
 renderer.setAnimationLoop(t => {
   if (!started) menuPad();
   if (started) { const dt = Math.min(0.05, (t - last) / 1000); update(dt); netUpdate(dt); }
+  moveCars(Math.min(0.05, (t - last) / 1000));
   last = t;
   camTarget.lerp(pos, 0.1); // smooth follow; the orbit itself reacts at once
   camera.position.set(
