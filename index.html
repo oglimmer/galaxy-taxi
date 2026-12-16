@@ -45,7 +45,7 @@
   .tool.on { border-color: #6cf; }
   .tool.on small { color: #6cf; }
   .tool.on i { background: #6cf; }
-  #camTool { pointer-events: auto; cursor: pointer; }
+  #camTool, #fsTool { pointer-events: auto; cursor: pointer; }
   /* end-of-fare dialog: low on the screen, so the big game messages at 34% stay readable above it */
   #top { position: fixed; bottom: 10%; left: 50%; transform: translateX(-50%); box-sizing: border-box; width: min(400px, 92vw); max-height: 80vh; overflow-y: auto;
     padding: 0 22px 20px; display: grid; gap: 10px; text-align: center; color: var(--ink); font: 15px/1.4 system-ui, sans-serif;
@@ -163,6 +163,7 @@
     #tip { z-index: 1; background: rgba(11,16,38,0.95); } /* the tip sits over the top HUD boxes here: keep it in front and readable */
     .tool { pointer-events: auto; touch-action: none; min-width: 96px; }
     .tool kbd { display: none; }
+    :root:fullscreen #hud { left: 80px; } /* iPad Safari puts its exit X top left in fullscreen; 64px still touched it */
   }
   @media (pointer: coarse) and (orientation: portrait) { #tools { bottom: 180px; } }
 </style>
@@ -190,6 +191,7 @@
   <div class="tool" id="gunTool"><kbd>E</kbd><div>Shoot<small></small></div><i></i></div>
   <div class="tool" id="shieldTool"><kbd>F</kbd><div>Shield<small></small></div><i></i></div>
   <div class="tool no-touch" id="camTool" role="switch" title="Smart camera: turns behind the taxi while you fly"><kbd>C</kbd><div>Smart camera<small></small></div><i></i></div>
+  <div class="tool" id="fsTool" role="switch" title="Fullscreen: hides the browser bars"><div>Fullscreen<small></small></div><i></i></div>
 </div>
 <div id="touch"><div id="stick"><div id="knob"></div></div><button id="boost">BOOST</button></div>
 <div id="start">
@@ -678,7 +680,7 @@ addEventListener('pointerdown', startAudio);
 addEventListener('touchend', startAudio);
 // iPad Safari zooms on a fast double tap even with touch-action set; cancelling touchend on the game controls stops it.
 // Not on the dialogs: there touchend must still make the click. Pinch zoom stays, so a zoomed page can always be zoomed out.
-document.addEventListener('touchend', e => { if (e.target.closest?.('#touch, .tool, canvas')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchend', e => { if (e.target.closest?.('#touch, .tool:not(#fsTool), canvas')) e.preventDefault(); }, { passive: false });
 
 function tone(type, f0, f1, dur, vol, delay = 0) {
   if (!ac) return;
@@ -1306,6 +1308,7 @@ function hud() {
     shieldCd <= 0, shieldT > 0, shieldT > 0 ? shieldT / SHIELD_TIME : shieldCd / SHIELD_COOLDOWN);
   tool(camTool, smartCam ? 'On' : 'Off', false, smartCam, 0);
   camTool.setAttribute('aria-checked', smartCam);
+  tool(fsTool, document.fullscreenElement ? 'On' : 'Off', false, !!document.fullscreenElement, 0);
   netEl.hidden = !ws;
   if (ws) netEl.innerHTML = `Real world, ${others.size + 1} taxis` + (ghost ? '<div class="ghost">Ghost: taxis pass through you</div>' : '');
 }
@@ -1319,6 +1322,10 @@ const landingEl = document.getElementById('landing'), netEl = document.getElemen
 const gunTool = document.getElementById('gunTool'), shieldTool = document.getElementById('shieldTool');
 const camTool = document.getElementById('camTool');
 camTool.addEventListener('click', () => setSmartCam(!smartCam));
+// fullscreen needs a real click (its touchend is not cancelled above); iPhone Safari has no fullscreen API, so no button there
+const fsTool = document.getElementById('fsTool');
+if (!document.fullscreenEnabled) fsTool.style.display = 'none';
+fsTool.addEventListener('click', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 gunTool.addEventListener('pointerdown', shoot); shieldTool.addEventListener('pointerdown', shield); // touch screens tap the slots
 
 respawn();
